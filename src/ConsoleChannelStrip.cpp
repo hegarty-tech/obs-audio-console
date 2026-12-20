@@ -145,8 +145,10 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 				scribbleColor = parsed;
 		}
 	}
+	m_activeScribbleColor = scribbleColor;
 	m_scribble->setColor(scribbleColor);
 	connect(m_scribble, &ConsoleScribbleStrip::colorChanged, this, [this](const QColor &c) {
+		m_activeScribbleColor = c;
 		if (OBSSource src = OBSGetStrongRef(m_weakSource)) {
 			OBSDataAutoRelease priv = obs_source_get_private_settings(src);
 			obs_data_set_string(priv, "console_color", c.name().toUtf8().constData());
@@ -167,6 +169,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	signal_handler_t *sh = obs_source_get_signal_handler(source);
 	m_signals.emplace_back(sh, "mute", obsMutedChanged, this);
 	m_signals.emplace_back(sh, "monitor", obsMonitoringChanged, this);
+	m_signals.emplace_back(sh, "audio_mixers", obsMixersChanged, this);
 	m_signals.emplace_back(sh, "rename", obsRenamed, this);
 	m_signals.emplace_back(sh, "destroy", obsDestroyed, this);
 	m_signals.emplace_back(sh, "remove", obsDestroyed, this);
@@ -278,6 +281,12 @@ void ConsoleChannelStrip::obsMonitoringChanged(void *data, calldata_t *)
 	QMetaObject::invokeMethod(self, [self]() { self->syncFromSource(); }, Qt::QueuedConnection);
 }
 
+void ConsoleChannelStrip::obsMixersChanged(void *data, calldata_t *)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QMetaObject::invokeMethod(self, [self]() { self->syncFromSource(); }, Qt::QueuedConnection);
+}
+
 void ConsoleChannelStrip::obsRenamed(void *data, calldata_t *params)
 {
 	auto *self = static_cast<ConsoleChannelStrip *>(data);
@@ -303,14 +312,59 @@ void ConsoleChannelStrip::syncFromSource()
 	OBSSource src = OBSGetStrongRef(m_weakSource);
 	if (!src)
 		return;
+	const uint32_t mixers = obs_source_get_audio_mixers(src) & ((1u << MAX_AUDIO_MIXES) - 1u);
+	m_trackDisabled = (mixers == 0);
+
 	m_muted = obs_source_muted(src);
 	m_monitoring = obs_source_get_monitoring_enabled(src);
 	m_muteBtn->setChecked(m_muted);
 	m_monBtn->setChecked(m_monitoring);
-	m_meter->setMuted(m_muted && !m_monitoring);
+	m_meter->setMuted(m_trackDisabled || (m_muted && !m_monitoring));
 	m_panKnob->setBalance(obs_source_get_balance_value(src));
+	m_panKnob->setReadOnly(m_trackDisabled);
 	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
+	m_fader->setLocked(m_trackDisabled);
+
+	m_scribble->setSubtitle(m_trackDisabled ? QStringLiteral("DISABLED") : m_categoryText);
+	m_scribble->setColor(m_trackDisabled ? QColor("#4b5362") : m_activeScribbleColor);
+	m_scribble->setColorClickable(!m_trackDisabled);
+
+	if (!m_dragPlaceholder) {
+		if (m_trackDisabled) {
+			auto *eff = new QGraphicsOpacityEffect(this);
+			eff->setOpacity(0.42);
+			setGraphicsEffect(eff);
+		} else {
+			setGraphicsEffect(nullptr);
+		}
+	}
+
 	updateDbText();
+	update();
+}
+
+void ConsoleChannelStrip::setTrackDisabled(bool disabled)
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return;
+
+	constexpr uint32_t kAllMixes = (1u << MAX_AUDIO_MIXES) - 1u;
+	OBSDataAutoRelease priv = obs_source_get_private_settings(src);
+
+	if (disabled) {
+		uint32_t cur = obs_source_get_audio_mixers(src) & kAllMixes;
+		if (cur != 0) {
+			obs_data_set_int(priv, "console_prev_mixers", static_cast<long long>(cur));
+		}
+		obs_source_set_audio_mixers(src, 0);
+	} else {
+		uint32_t prev = static_cast<uint32_t>(obs_data_get_int(priv, "console_prev_mixers")) & kAllMixes;
+		if (prev == 0)
+			prev = kAllMixes;
+		obs_source_set_audio_mixers(src, prev);
+	}
+	syncFromSource();
 }
 
 void ConsoleChannelStrip::updateDbText()
@@ -342,7 +396,8 @@ void ConsoleChannelStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
 
 void ConsoleChannelStrip::setCategoryText(const QString &category)
 {
-	m_scribble->setSubtitle(category);
+	m_categoryText = category;
+	m_scribble->setSubtitle(m_trackDisabled ? QStringLiteral("DISABLED") : m_categoryText);
 }
 
 void ConsoleChannelStrip::setSoloChecked(bool solo)
@@ -364,6 +419,10 @@ void ConsoleChannelStrip::setDragPlaceholder(bool placeholder)
 	if (placeholder) {
 		auto *eff = new QGraphicsOpacityEffect(this);
 		eff->setOpacity(0.22);
+		setGraphicsEffect(eff);
+	} else if (m_trackDisabled) {
+		auto *eff = new QGraphicsOpacityEffect(this);
+		eff->setOpacity(0.42);
 		setGraphicsEffect(eff);
 	} else {
 		setGraphicsEffect(nullptr);
@@ -400,6 +459,10 @@ void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 
 	QAction *colorAct = menu.addAction(tr("Track Color…"));
 	connect(colorAct, &QAction::triggered, this, [this]() { m_scribble->showColorPicker(); });
+
+	QAction *disableAct = menu.addAction(m_trackDisabled ? tr("Enable Track (Route to Main)")
+							     : tr("Disable Track (Unroute from Main)"));
+	connect(disableAct, &QAction::triggered, this, [this]() { setTrackDisabled(!m_trackDisabled); });
 
 	menu.addSeparator();
 	QAction *leftAct = menu.addAction(tr("Move Track Left"));

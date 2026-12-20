@@ -33,6 +33,8 @@ public:
 	void setCategoryText(const QString &category);
 	void setSoloChecked(bool solo);
 	bool isSoloChecked() const { return m_soloed; }
+	bool isTrackDisabled() const { return m_trackDisabled; }
+	void setTrackDisabled(bool disabled);
 	void setDragPlaceholder(bool placeholder);
 	void setDraggingHighlight(bool dragging);
 
@@ -54,6 +56,7 @@ private:
 	static void obsVolumeChanged(void *param, float db);
 	static void obsMutedChanged(void *data, calldata_t *params);
 	static void obsMonitoringChanged(void *data, calldata_t *params);
+	static void obsMixersChanged(void *data, calldata_t *params);
 	static void obsRenamed(void *data, calldata_t *params);
 	static void obsDestroyed(void *data, calldata_t *params);
 
@@ -68,9 +71,12 @@ private:
 	std::vector<OBSSignal> m_signals;
 
 	ConsoleOptions m_options;
+	QString m_categoryText = QStringLiteral("ACTIVE");
+	QColor m_activeScribbleColor = QColor("#38bdf8");
 	bool m_muted = false;
 	bool m_monitoring = false;
 	bool m_soloed = false;
+	bool m_trackDisabled = false;
 	bool m_draggingHighlight = false;
 	bool m_dragPlaceholder = false;
 	bool m_pressActive = false;
