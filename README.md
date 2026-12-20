@@ -2,6 +2,20 @@
 
 A pair of standalone **OBS Studio 33+** plugins for macOS that bring a DAW-inspired mixing console (with CoreMIDI Learn) and native **AUv2 / AUv3 Audio Unit** hosting to OBS—packaged and released together.
 
+![OBS Audio Console running live in OBS Studio 33.0.3](docs/images/obs-33-live.png)
+
+---
+
+## Screenshots
+
+### Full Expanded Console (Inserts Rack + Pan + Sculpted Faders + LED Meters + Main Out)
+
+![Full Expanded Audio Console](docs/images/console-expanded.png)
+
+### Compact Dock Mode (Collapsed `FX` Inserts Popup)
+
+![Compact Audio Console with Collapsed FX Popup](docs/images/console-compact-fx.png)
+
 ---
 
 ## Included Plugins
