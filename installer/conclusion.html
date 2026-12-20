@@ -3,92 +3,56 @@
 <head>
 <meta charset="UTF-8">
 <style>
-  :root {
-    color-scheme: light dark;
-  }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-    color: #1f2937;
-    background: transparent;
-    margin: 0;
-    padding: 6px 4px;
-    line-height: 1.5;
+    font-family: -apple-system, "Helvetica Neue", sans-serif;
     font-size: 13px;
+    line-height: 1.5;
+    margin: 0;
+    padding: 4px 0;
   }
-  .logo-dark { display: none; }
-  .logo-light { display: block; }
-  .logo {
-    height: 30px;
-    width: auto;
-    margin-bottom: 12px;
+  .brand {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin: 0 0 10px 0;
+  }
+  .brand-dot {
+    color: #e65c1e;
   }
   h1 {
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 700;
-    margin: 0 0 8px;
-    color: #111827;
+    margin: 0 0 10px 0;
   }
   p {
-    margin: 0 0 10px;
-    color: #374151;
-  }
-  .steps {
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.10);
-    border-radius: 8px;
-    padding: 11px 14px;
-    margin: 12px 0;
+    margin: 0 0 12px 0;
   }
   ol {
-    margin: 0;
+    margin: 6px 0 14px 0;
     padding-left: 18px;
   }
   li {
-    margin: 5px 0;
-    color: #1f2937;
+    margin: 0 0 8px 0;
   }
-  strong {
-    color: #111827;
-  }
-  .links {
-    margin-top: 12px;
+  .footer {
     font-size: 11.5px;
-    color: #6b7280;
-  }
-  .accent {
-    color: #e65c1e;
-    font-weight: 600;
-  }
-  @media (prefers-color-scheme: dark) {
-    body { color: #e5e7eb; }
-    .logo-dark { display: block; }
-    .logo-light { display: none; }
-    h1, strong { color: #f8fafc; }
-    p { color: #cbd5e1; }
-    li { color: #e2e8f0; }
-    .steps {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: rgba(255, 255, 255, 0.10);
-    }
-    .links { color: #94a3b8; }
+    color: #8e96a4;
+    margin-top: 14px;
   }
 </style>
 </head>
 <body>
-  <img class="logo logo-light" src="logo-light.png" alt="hegarty.tech">
-  <img class="logo logo-dark" src="logo-dark.png" alt="hegarty.tech">
+  <p class="brand">hegarty<span class="brand-dot">.tech</span></p>
   <h1>Installation Complete</h1>
-  <p>Both <strong>obs-audio-console.plugin</strong> and <strong>mac-audiounit.plugin</strong> are now installed for OBS Studio.</p>
+  <p>Both <b>obs-audio-console.plugin</b> and <b>mac-audiounit.plugin</b> are now installed for OBS Studio.</p>
 
-  <div class="steps">
-    <ol>
-      <li>Restart <strong>OBS Studio</strong> if it is currently running.</li>
-      <li>Open <strong>Docks → Audio Console</strong> to show the console mixer.</li>
-      <li>Right-click any fader, pan knob, button, or insert slot for <strong>MIDI Learn</strong>, track colors, or reordering.</li>
-      <li>Click <strong>+</strong> in any track's inserts to add native <strong>Audio Unit 2/3.x</strong> effects.</li>
-    </ol>
-  </div>
+  <ol>
+    <li>Restart <b>OBS Studio</b> if it is currently running.</li>
+    <li>Open <b>Docks → Audio Console</b> to show the console mixer.</li>
+    <li>Right-click any fader, pan knob, button, or insert slot for <b>MIDI Learn</b>, track colors, or reordering.</li>
+    <li>Click <b>+</b> in any track's inserts to add native <b>Audio Unit 2/3.x</b> effects.</li>
+  </ol>
 
-  <p class="links">More software for musicians &amp; creators at <span class="accent">hegarty.tech</span> · github.com/hegarty-tech/obs-audio-console</p>
+  <p class="footer">More software for musicians &amp; creators at <b>hegarty.tech</b> · github.com/hegarty-tech/obs-audio-console</p>
 </body>
 </html>

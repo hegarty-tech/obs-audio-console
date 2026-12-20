@@ -3,90 +3,54 @@
 <head>
 <meta charset="UTF-8">
 <style>
-  :root {
-    color-scheme: light dark;
-  }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-    color: #1f2937;
-    background: transparent;
-    margin: 0;
-    padding: 6px 4px;
-    line-height: 1.5;
+    font-family: -apple-system, "Helvetica Neue", sans-serif;
     font-size: 13px;
+    line-height: 1.5;
+    margin: 0;
+    padding: 4px 0;
   }
-  .logo-dark { display: none; }
-  .logo-light { display: block; }
-  .logo {
-    height: 30px;
-    width: auto;
-    margin-bottom: 12px;
+  .brand {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin: 0 0 10px 0;
+  }
+  .brand-dot {
+    color: #e65c1e;
   }
   h1 {
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 700;
-    margin: 0 0 8px;
-    color: #111827;
+    margin: 0 0 10px 0;
   }
   p {
-    margin: 0 0 11px;
-    color: #374151;
-  }
-  .card {
-    background: rgba(0, 0, 0, 0.04);
-    border: 1px solid rgba(0, 0, 0, 0.10);
-    border-radius: 8px;
-    padding: 11px 14px;
-    margin: 12px 0;
+    margin: 0 0 12px 0;
   }
   ul {
-    margin: 0;
+    margin: 6px 0 14px 0;
     padding-left: 18px;
   }
   li {
-    margin: 5px 0;
-    color: #1f2937;
-  }
-  strong {
-    color: #111827;
+    margin: 0 0 8px 0;
   }
   .footer {
-    margin-top: 12px;
     font-size: 11.5px;
-    color: #6b7280;
-  }
-  .accent {
-    color: #e65c1e;
-    font-weight: 600;
-  }
-  @media (prefers-color-scheme: dark) {
-    body { color: #e5e7eb; }
-    .logo-dark { display: block; }
-    .logo-light { display: none; }
-    h1, strong { color: #f8fafc; }
-    p { color: #cbd5e1; }
-    li { color: #e2e8f0; }
-    .card {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: rgba(255, 255, 255, 0.10);
-    }
-    .footer { color: #94a3b8; }
+    color: #8e96a4;
+    margin-top: 14px;
   }
 </style>
 </head>
 <body>
-  <img class="logo logo-light" src="logo-light.png" alt="hegarty.tech">
-  <img class="logo logo-dark" src="logo-dark.png" alt="hegarty.tech">
+  <p class="brand">hegarty<span class="brand-dot">.tech</span></p>
   <h1>OBS Audio Console &amp; Audio Unit Suite</h1>
   <p>Bring a DAW-style mixing console and native macOS Audio Unit (AUv2 / AUv3) hosting to OBS Studio 33+.</p>
 
-  <div class="card">
-    <ul>
-      <li><strong>Audio Console Dock</strong> — Sculpted faders, pan knobs, stereo LED/smooth meters, insert slots, track colors, drag-and-drop track ordering, VCA Master, and CoreMIDI Learn.</li>
-      <li><strong>Audio Unit Filter</strong> — Native macOS AUv2 &amp; AUv3 audio effect plug-in hosting with floating plugin interfaces.</li>
-    </ul>
-  </div>
+  <ul>
+    <li><b>Audio Console Dock</b> — Sculpted faders, pan knobs, stereo LED/smooth meters, insert slots, track colors, drag-and-drop track ordering, VCA Master, and CoreMIDI Learn.</li>
+    <li><b>Audio Unit Filter</b> — Native macOS AUv2 &amp; AUv3 audio effect plug-in hosting with floating plugin interfaces.</li>
+  </ul>
 
-  <p class="footer">Created by <span class="accent">hegarty.tech</span> · Universal binary for Apple Silicon &amp; Intel Macs · Requires OBS Studio 33.0+</p>
+  <p class="footer">Universal binary for Apple Silicon &amp; Intel Macs · Requires OBS Studio 33.0+</p>
 </body>
 </html>
