@@ -23,7 +23,7 @@ endif()
 target_include_directories(obs-audio-console PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${OBS_SOURCE_DIR}/libobs"
-  "${OBS_BUILD_DIR}/config"
+  "${OBS_CONFIG_DIR}"
   "${OBS_SOURCE_DIR}/frontend/api"
   "${OBS_DEPS_DIR}/include"
 )
@@ -61,7 +61,7 @@ if(APPLE)
             "$<TARGET_BUNDLE_DIR:obs-audio-console>/Contents/Resources"
     COMMAND /usr/bin/install_name_tool -change "${OBS_FRONTEND_API_LIB}" "@rpath/obs-frontend-api.dylib"
             "$<TARGET_FILE:obs-audio-console>" || true
-    COMMAND /usr/bin/codesign --force --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:obs-audio-console>"
+    COMMAND /usr/bin/codesign --force ${CODESIGN_EXTRA_ARGS} --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:obs-audio-console>"
     COMMENT "Bundling resources, fixing rpaths, and signing obs-audio-console.plugin"
   )
 endif()

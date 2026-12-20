@@ -1,0 +1,247 @@
+name: Build & Release macOS Plugins
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OBS_VERSION: "33.0.3"
+  OBS_DEPS_VERSION: "2026-10-23"
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache OBS SDK & Qt6 dependencies
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci-deps/obs-deps
+            .ci-deps/obs-deps-qt6
+            .ci-deps/obs-frameworks
+            .ci-deps/obs-studio
+          key: obs-macos-sdk-${{ env.OBS_VERSION }}-${{ env.OBS_DEPS_VERSION }}-v1
+
+      - name: Fetch OBS 33.0.3 headers, universal frameworks, and Qt6 deps
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p .ci-deps/obs-deps .ci-deps/obs-deps-qt6 .ci-deps/obs-frameworks .ci-deps/obs-config
+
+          # 1. Shallow clone OBS Studio headers at release tag
+          git clone --depth 1 --branch "${OBS_VERSION}" https://github.com/obsproject/obs-studio.git .ci-deps/obs-studio
+
+          # 2. Download prebuilt universal obs-deps & Qt6
+          curl -fL "https://github.com/obsproject/obs-deps/releases/download/${OBS_DEPS_VERSION}/macos-deps-${OBS_DEPS_VERSION}-universal.tar.xz" \
+            | tar -xJf - -C .ci-deps/obs-deps
+          curl -fL "https://github.com/obsproject/obs-deps/releases/download/${OBS_DEPS_VERSION}/macos-deps-qt6-${OBS_DEPS_VERSION}-universal.tar.xz" \
+            | tar -xJf - -C .ci-deps/obs-deps-qt6
+
+          # 3. Extract Apple Silicon & Intel libobs.framework + obs-frontend-api.dylib from official OBS DMGs and lipo into Universal
+          curl -fLo /tmp/obs-arm64.dmg "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-macOS-Apple.dmg"
+          curl -fLo /tmp/obs-x86_64.dmg "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-macOS-Intel.dmg"
+
+          hdiutil attach /tmp/obs-arm64.dmg -nobrowse -readonly -mountpoint /tmp/mnt-arm64
+          hdiutil attach /tmp/obs-x86_64.dmg -nobrowse -readonly -mountpoint /tmp/mnt-x86_64
+
+          cp -R /tmp/mnt-arm64/OBS.app/Contents/Frameworks/libobs.framework .ci-deps/obs-frameworks/libobs.framework
+          lipo -create \
+            /tmp/mnt-arm64/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs \
+            /tmp/mnt-x86_64/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs \
+            -output .ci-deps/obs-frameworks/libobs.framework/Versions/A/libobs
+
+          lipo -create \
+            /tmp/mnt-arm64/OBS.app/Contents/Frameworks/obs-frontend-api.dylib \
+            /tmp/mnt-x86_64/OBS.app/Contents/Frameworks/obs-frontend-api.dylib \
+            -output .ci-deps/obs-frameworks/obs-frontend-api.dylib
+
+          hdiutil detach /tmp/mnt-arm64
+          hdiutil detach /tmp/mnt-x86_64
+          rm -f /tmp/obs-arm64.dmg /tmp/obs-x86_64.dmg
+
+      - name: Generate obsconfig.h
+        run: |
+          mkdir -p .ci-deps/obs-config
+          cat > .ci-deps/obs-config/obsconfig.h <<'EOF'
+          #pragma once
+          #define OBS_RELEASE_CANDIDATE 0
+          #define OBS_BETA 0
+          EOF
+
+      - name: Import Apple Developer ID certificates (when secrets are configured)
+        id: signing
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+          MACOS_INSTALLER_CERT_P12: ${{ secrets.MACOS_INSTALLER_CERT_P12 }}
+          MACOS_INSTALLER_CERT_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERT_PASSWORD }}
+          INSTALLER_CODESIGN_IDENTITY: ${{ secrets.INSTALLER_CODESIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/obs-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          KEYCHAIN_CREATED=false
+
+          ensure_keychain() {
+            if [ "${KEYCHAIN_CREATED}" = "false" ]; then
+              security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+              security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+              security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+              security list-keychains -d user -s "${KEYCHAIN_PATH}"
+              KEYCHAIN_CREATED=true
+            fi
+          }
+
+          if [ -n "${MACOS_CERT_P12}" ] && [ -n "${CODESIGN_IDENTITY}" ]; then
+            ensure_keychain
+            echo "${MACOS_CERT_P12}" | base64 --decode > "$RUNNER_TEMP/app-cert.p12"
+            security import "$RUNNER_TEMP/app-cert.p12" -P "${MACOS_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            echo "identity=${CODESIGN_IDENTITY}" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Developer ID Application secrets not set; falling back to ad-hoc signing."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -n "${MACOS_INSTALLER_CERT_P12}" ] && [ -n "${INSTALLER_CODESIGN_IDENTITY}" ]; then
+            ensure_keychain
+            echo "${MACOS_INSTALLER_CERT_P12}" | base64 --decode > "$RUNNER_TEMP/inst-cert.p12"
+            security import "$RUNNER_TEMP/inst-cert.p12" -P "${MACOS_INSTALLER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+            security set-key-partition-list -S apple-tool:,apple:,codesign:,productsign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+            echo "installer_identity=${INSTALLER_CODESIGN_IDENTITY}" >> "$GITHUB_OUTPUT"
+            echo "pkg_signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Developer ID Installer secrets not set; .pkg will be unsigned."
+            echo "installer_identity=" >> "$GITHUB_OUTPUT"
+            echo "pkg_signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure & Build Universal macOS Plugins
+        run: |
+          set -euo pipefail
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="13.0" \
+            -DOBS_SOURCE_DIR="$PWD/.ci-deps/obs-studio" \
+            -DOBS_CONFIG_DIR="$PWD/.ci-deps/obs-config" \
+            -DOBS_DEPS_DIR="$PWD/.ci-deps/obs-deps" \
+            -DOBS_QT6_DIR="$PWD/.ci-deps/obs-deps-qt6" \
+            -DLIBOBS_FRAMEWORK="$PWD/.ci-deps/obs-frameworks/libobs.framework" \
+            -DOBS_FRONTEND_API_LIB="$PWD/.ci-deps/obs-frameworks/obs-frontend-api.dylib" \
+            -DCODESIGN_IDENTITY="${{ steps.signing.outputs.identity }}"
+
+          cmake --build build -j
+
+          echo "--- Verify Universal Architectures ---"
+          lipo -info build/console/obs-audio-console.plugin/Contents/MacOS/obs-audio-console
+          lipo -info build/audiounit/mac-audiounit.plugin/Contents/MacOS/mac-audiounit
+
+      - name: Package Release Archive & Branded macOS .pkg Installer
+        id: package
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          PKG_VER="${VERSION#v}"
+          if ! [[ "${PKG_VER}" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            PKG_VER="1.0.0"
+          fi
+
+          ARCHIVE="OBS-Audio-Console-${VERSION}-macOS-Universal.zip"
+          PKG_FILE="OBS-Audio-Console-${VERSION}-macOS-Universal.pkg"
+
+          # 1. Portable ZIP
+          mkdir -p dist
+          cp -R build/console/obs-audio-console.plugin dist/
+          cp -R build/audiounit/mac-audiounit.plugin dist/
+          cp README.md LICENSE dist/
+          ditto -c -k --sequesterRsrc --keepParent dist "${ARCHIVE}"
+
+          # 2. Branded macOS .pkg installer (installs into Library/Application Support/obs-studio/plugins)
+          mkdir -p pkgroot/Library/Application\ Support/obs-studio/plugins pkgres
+          cp -R build/console/obs-audio-console.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
+          cp -R build/audiounit/mac-audiounit.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
+
+          cp installer/welcome.html installer/conclusion.html LICENSE pkgres/
+          sed "s/@VERSION@/${PKG_VER}/g" installer/distribution.xml.in > pkgres/distribution.xml
+
+          pkgbuild \
+            --root pkgroot \
+            --identifier com.hegarty-tech.obs-audio-console.pkg \
+            --version "${PKG_VER}" \
+            --install-location / \
+            pkgres/obs-audio-console-component.pkg
+
+          PRODUCTBUILD_ARGS=(
+            --distribution pkgres/distribution.xml
+            --resources pkgres
+            --package-path pkgres
+          )
+          if [ "${{ steps.signing.outputs.pkg_signed }}" = "true" ]; then
+            PRODUCTBUILD_ARGS+=(--sign "${{ steps.signing.outputs.installer_identity }}" --timestamp)
+          fi
+
+          productbuild "${PRODUCTBUILD_ARGS[@]}" "${PKG_FILE}"
+
+          echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
+          echo "pkg=${PKG_FILE}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Notarize & Staple Release Artifacts (when Apple credentials are configured)
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${APPLE_ID}" ] && [ -n "${APPLE_TEAM_ID}" ] && [ -n "${APPLE_APP_SPECIFIC_PASSWORD}" ]; then
+            xcrun notarytool submit "${{ steps.package.outputs.archive }}" \
+              --apple-id "${APPLE_ID}" \
+              --team-id "${APPLE_TEAM_ID}" \
+              --password "${APPLE_APP_SPECIFIC_PASSWORD}" \
+              --wait
+
+            if [ "${{ steps.signing.outputs.pkg_signed }}" = "true" ]; then
+              xcrun notarytool submit "${{ steps.package.outputs.pkg }}" \
+                --apple-id "${APPLE_ID}" \
+                --team-id "${APPLE_TEAM_ID}" \
+                --password "${APPLE_APP_SPECIFIC_PASSWORD}" \
+                --wait
+              xcrun stapler staple "${{ steps.package.outputs.pkg }}"
+            fi
+          else
+            echo "Notarization secrets not set; skipping notarytool."
+          fi
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OBS-Audio-Console-macOS-Universal
+          path: |
+            ${{ steps.package.outputs.pkg }}
+            ${{ steps.package.outputs.archive }}
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.package.outputs.pkg }}
+            ${{ steps.package.outputs.archive }}

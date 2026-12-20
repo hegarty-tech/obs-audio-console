@@ -11,7 +11,7 @@ set_source_files_properties(src/AUPlugin.mm src/audio-unit-filter.mm
 target_include_directories(mac-audiounit PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${OBS_SOURCE_DIR}/libobs"
-  "${OBS_BUILD_DIR}/config"
+  "${OBS_CONFIG_DIR}"
   "${OBS_DEPS_DIR}/include"
 )
 
@@ -42,6 +42,6 @@ add_custom_command(TARGET mac-audiounit POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${CMAKE_CURRENT_SOURCE_DIR}/data"
           "$<TARGET_BUNDLE_DIR:mac-audiounit>/Contents/Resources"
-  COMMAND /usr/bin/codesign --force --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:mac-audiounit>"
+  COMMAND /usr/bin/codesign --force ${CODESIGN_EXTRA_ARGS} --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:mac-audiounit>"
   COMMENT "Bundling resources and signing mac-audiounit.plugin"
 )

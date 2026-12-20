@@ -13,12 +13,17 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 
 ## Installation
 
-1. Copy `obs-audio-console.plugin` and `mac-audiounit.plugin` into your OBS plugins folder:
+### macOS Installer (Recommended)
+1. Download **`OBS-Audio-Console-*-macOS-Universal.pkg`** from [Releases](https://github.com/hegarty-tech/obs-audio-console/releases) and double-click to install.
+2. Restart **OBS Studio** (version 33.0 or newer).
+3. Open **Docks → Audio Console**. *(Optional: hide OBS's built-in Audio Mixer dock.)*
+
+### Manual Install (ZIP)
+1. Unzip the release archive and copy `obs-audio-console.plugin` and `mac-audiounit.plugin` into:
    ```text
    ~/Library/Application Support/obs-studio/plugins/
    ```
-2. Restart **OBS Studio** (version 33.0 or newer).
-3. Open **Docks → Audio Console**. *(Optional: hide OBS's built-in Audio Mixer dock.)*
+2. Restart **OBS Studio** and open **Docks → Audio Console**.
 
 ---
 

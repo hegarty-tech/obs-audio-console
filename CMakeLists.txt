@@ -15,8 +15,15 @@ set(CODESIGN_IDENTITY "-" CACHE STRING "macOS codesign identity ('-' for ad-hoc)
 list(APPEND CMAKE_PREFIX_PATH "${OBS_QT6_DIR}")
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
-set(LIBOBS_FRAMEWORK "${OBS_BUILD_DIR}/libobs/RelWithDebInfo/libobs.framework")
-set(OBS_FRONTEND_API_LIB "${OBS_BUILD_DIR}/frontend/api/RelWithDebInfo/obs-frontend-api.dylib")
+set(LIBOBS_FRAMEWORK "${OBS_BUILD_DIR}/libobs/RelWithDebInfo/libobs.framework" CACHE PATH "Path to libobs.framework")
+set(OBS_FRONTEND_API_LIB "${OBS_BUILD_DIR}/frontend/api/RelWithDebInfo/obs-frontend-api.dylib" CACHE PATH "Path to obs-frontend-api.dylib")
+set(OBS_CONFIG_DIR "${OBS_BUILD_DIR}/config" CACHE PATH "Path to directory containing obsconfig.h")
+
+if(CODESIGN_IDENTITY STREQUAL "-")
+  set(CODESIGN_EXTRA_ARGS "")
+else()
+  set(CODESIGN_EXTRA_ARGS --options runtime --timestamp)
+endif()
 
 add_subdirectory(console)
 
