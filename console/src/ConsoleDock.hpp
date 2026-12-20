@@ -49,6 +49,7 @@ private:
 	void queueLayoutUpdate();
 	void updateStripLayout();
 	void updateGlobalSources();
+	void updateSceneSources();
 	void updateHeightMode();
 
 	void applyOptions(const ConsoleOptions &opts);
@@ -74,6 +75,7 @@ private:
 	std::vector<QString> m_trackOrder;
 	std::unordered_map<QString, QPointer<ConsoleChannelStrip>> m_strips;
 	std::unordered_set<QString> m_globalSources;
+	std::unordered_set<QString> m_sceneSources;
 	std::unordered_set<QString> m_soloedSources;
 	std::unordered_map<QString, bool> m_preSoloMute;
 	std::unordered_map<QString, bool> m_preMasterMute;

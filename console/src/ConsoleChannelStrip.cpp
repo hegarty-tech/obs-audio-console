@@ -566,8 +566,8 @@ QString ConsoleChannelStrip::buildSourceTooltipHtml() const
 	QString scopeText = m_categoryText;
 	if (m_categoryText == QStringLiteral("GLOBAL"))
 		scopeText = QStringLiteral("Global Audio Device");
-	else if (m_categoryText == QStringLiteral("ACTIVE"))
-		scopeText = QStringLiteral("Active Scene Source");
+	else if (m_categoryText == QStringLiteral("SCENE") || m_categoryText == QStringLiteral("ACTIVE"))
+		scopeText = QStringLiteral("Current Scene Source");
 	else if (m_categoryText == QStringLiteral("INACTIVE"))
 		scopeText = QStringLiteral("Inactive Source");
 

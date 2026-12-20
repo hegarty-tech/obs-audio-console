@@ -2210,8 +2210,8 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	setFixedWidth(226);
 
 	auto *root = new QVBoxLayout(this);
-	root->setContentsMargins(12, 12, 12, 12);
-	root->setSpacing(10);
+	root->setContentsMargins(10, 10, 10, 10);
+	root->setSpacing(7);
 
 	auto addSection = [&](const QString &title, std::initializer_list<QAbstractButton *> btns) {
 		auto *lbl = new QLabel(title.toUpper(), this);

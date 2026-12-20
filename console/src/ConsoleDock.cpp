@@ -7,9 +7,11 @@
 
 #include <QEvent>
 #include <QGraphicsDropShadowEffect>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QScreen>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -116,9 +118,22 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 		m_optionsPopup->refreshMidiSection();
 		m_optionsPopup->setHiddenTracks(hiddenTracksList());
 		m_optionsPopup->adjustSize();
-		QPoint below = m_gearBtn->mapToGlobal(
+		QPoint pos = m_gearBtn->mapToGlobal(
 			QPoint(m_gearBtn->width() - m_optionsPopup->width(), m_gearBtn->height() + 4));
-		m_optionsPopup->move(below);
+		if (QScreen *scr = QGuiApplication::screenAt(m_gearBtn->mapToGlobal(m_gearBtn->rect().center()))) {
+			const QRect avail = scr->availableGeometry();
+			const int pw = m_optionsPopup->width();
+			const int ph = m_optionsPopup->height();
+			if (pos.y() + ph > avail.bottom()) {
+				const int aboveY = m_gearBtn->mapToGlobal(QPoint(0, 0)).y() - ph - 4;
+				pos.setY(aboveY >= avail.top() ? aboveY : std::max(avail.top() + 4, avail.bottom() - ph - 4));
+			}
+			if (pos.x() + pw > avail.right())
+				pos.setX(avail.right() - pw - 4);
+			if (pos.x() < avail.left())
+				pos.setX(avail.left() + 4);
+		}
+		m_optionsPopup->move(pos);
 		m_gearBtn->setPopupOpen(true);
 		m_optionsPopup->show();
 	});
@@ -229,7 +244,7 @@ void ConsoleDock::onFrontendEvent(enum obs_frontend_event event, void *data)
 				self->refreshBusStrips();
 			},
 			Qt::QueuedConnection);
-	} else if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED) {
+	} else if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED || event == OBS_FRONTEND_EVENT_TRANSITION_STOPPED) {
 		QMetaObject::invokeMethod(self, [self]() { self->queueLayoutUpdate(); }, Qt::QueuedConnection);
 	}
 }
@@ -288,6 +303,53 @@ void ConsoleDock::updateGlobalSources()
 			if (u && *u)
 				m_globalSources.insert(QString::fromUtf8(u));
 		}
+	}
+}
+
+void ConsoleDock::updateSceneSources()
+{
+	m_sceneSources.clear();
+	OBSSourceAutoRelease curSceneSrc = obs_frontend_get_current_scene();
+	if (!curSceneSrc)
+		return;
+
+	struct WalkCtx {
+		std::unordered_set<QString> *out;
+		std::unordered_set<obs_scene_t *> visited;
+		std::function<void(obs_scene_t *)> walk;
+	} ctx{&m_sceneSources, {}, {}};
+
+	ctx.walk = [&ctx](obs_scene_t *scene) {
+		if (!scene || !ctx.visited.insert(scene).second)
+			return;
+		obs_scene_enum_items(
+			scene,
+			[](obs_scene_t *, obs_sceneitem_t *item, void *param) -> bool {
+				if (!item || !obs_sceneitem_visible(item))
+					return true;
+				auto *c = static_cast<WalkCtx *>(param);
+				obs_source_t *src = obs_sceneitem_get_source(item);
+				if (!src)
+					return true;
+
+				if ((obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO) != 0) {
+					const char *u = obs_source_get_uuid(src);
+					if (u && *u)
+						c->out->insert(QString::fromUtf8(u));
+				}
+
+				if (obs_scene_t *nested = obs_scene_from_source(src)) {
+					c->walk(nested);
+				} else if (obs_scene_t *grp = obs_group_from_source(src)) {
+					c->walk(grp);
+				}
+				return true;
+			},
+			&ctx);
+	};
+
+	if (obs_scene_t *rootScene = obs_scene_from_source(curSceneSrc)) {
+		ctx.walk(rootScene);
 	}
 }
 
@@ -369,6 +431,7 @@ void ConsoleDock::queueLayoutUpdate()
 void ConsoleDock::updateStripLayout()
 {
 	updateGlobalSources();
+	updateSceneSources();
 
 	std::vector<ConsoleChannelStrip *> list;
 	list.reserve(m_strips.size());
@@ -405,14 +468,14 @@ void ConsoleDock::updateStripLayout()
 			continue;
 		}
 		const bool isGlobal = m_globalSources.count(strip->sourceUuid()) > 0;
-		const bool isActive = obs_source_active(src) && obs_source_audio_active(src);
+		const bool inScene = m_sceneSources.count(strip->sourceUuid()) > 0;
 		const bool isHidden = strip->isTrackHidden();
 
 		strip->setCategoryText(isGlobal ? QStringLiteral("GLOBAL")
-						: (isActive ? QStringLiteral("ACTIVE") : QStringLiteral("INACTIVE")));
+						: (inScene ? QStringLiteral("SCENE") : QStringLiteral("INACTIVE")));
 
 		m_stripLayout->insertWidget(idx++, strip);
-		if (!isHidden && (isGlobal || isActive))
+		if (!isHidden && (isGlobal || inScene))
 			strip->show();
 		else
 			strip->hide();
