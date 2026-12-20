@@ -55,6 +55,8 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
   - Custom name and color (synced with **OBS Settings → Output → Audio** track names)
 - **Live Track Info on Hover:** Hover over any bus track's name or badge (on **Main Out**, **Tracks 2–6**, or inside the **`SEND ▾`** popup) to see its OBS Output assignments (**Stream / VOD / Recording**), bitrate, sample rate, channel layout, and routed sources.
 
+![Multi-Track Bus Strips and SEND Popup](docs/images/console-bus-sends.png)
+
 ### Audio Units & Insert Slots
 - **Add Effects:** Click **`+`** in any track's **INSERTS** section (or open **Filters** on the source) and choose **Audio Unit 2/3.x Plug-in** (or any VST3, VST, or built-in OBS filter).
 - **Open a Plugin UI:** Click any insert slot to open the plugin's window.
