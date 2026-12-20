@@ -203,7 +203,9 @@ jobs:
           cp -R build/console/obs-audio-console.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
           cp -R build/audiounit/mac-audiounit.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
 
-          cp installer/welcome.html installer/conclusion.html installer/*.png LICENSE pkgres/
+          cp installer/bg-light.png installer/bg-dark.png LICENSE pkgres/
+          echo "welcome" > pkgres/welcome.txt
+          echo "conclusion" > pkgres/conclusion.txt
           sed "s/@VERSION@/${PKG_VER}/g" installer/distribution.xml.in > pkgres/distribution.xml
 
           pkgbuild \
@@ -213,16 +215,28 @@ jobs:
             --install-location / \
             pkgres/obs-audio-console-component.pkg
 
-          PRODUCTBUILD_ARGS=(
-            --distribution pkgres/distribution.xml
-            --resources pkgres
-            --package-path pkgres
-          )
-          if [ "${{ steps.signing.outputs.pkg_signed }}" = "true" ]; then
-            PRODUCTBUILD_ARGS+=(--sign "${{ steps.signing.outputs.installer_identity }}" --timestamp)
-          fi
+          productbuild \
+            --distribution pkgres/distribution.xml \
+            --resources pkgres \
+            --package-path pkgres \
+            pkgres/raw.pkg
 
-          productbuild "${PRODUCTBUILD_ARGS[@]}" "${PKG_FILE}"
+          # Inject native .rtfd bundles (with embedded hegarty.tech pill logo) via pkgutil expand/flatten
+          pkgutil --expand pkgres/raw.pkg pkgres/expanded
+          rm -f pkgres/expanded/Resources/welcome.txt pkgres/expanded/Resources/conclusion.txt
+          cp -R installer/welcome.rtfd pkgres/expanded/Resources/welcome.rtfd
+          cp -R installer/conclusion.rtfd pkgres/expanded/Resources/conclusion.rtfd
+          sed -i '' 's/welcome\.txt/welcome.rtfd/g; s/conclusion\.txt/conclusion.rtfd/g' pkgres/expanded/Distribution
+          pkgutil --flatten pkgres/expanded pkgres/unsigned.pkg
+
+          if [ "${{ steps.signing.outputs.pkg_signed }}" = "true" ]; then
+            productsign \
+              --sign "${{ steps.signing.outputs.installer_identity }}" \
+              --timestamp \
+              pkgres/unsigned.pkg "${PKG_FILE}"
+          else
+            mv pkgres/unsigned.pkg "${PKG_FILE}"
+          fi
 
           echo "archive=${ARCHIVE}" >> "$GITHUB_OUTPUT"
           echo "pkg=${PKG_FILE}" >> "$GITHUB_OUTPUT"
