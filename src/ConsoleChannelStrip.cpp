@@ -10,9 +10,11 @@
 #include <QFontDatabase>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLinearGradient>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QVBoxLayout>
@@ -376,6 +378,26 @@ void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 		return;
 
 	QMenu menu(this);
+	QAction *renameAct = menu.addAction(tr("Rename…"));
+	connect(renameAct, &QAction::triggered, this, [this]() {
+		OBSSource s = OBSGetStrongRef(m_weakSource);
+		if (!s)
+			return;
+		bool ok = false;
+		QString newName = QInputDialog::getText(window(), tr("Rename Source"), tr("Please enter the new name:"),
+							QLineEdit::Normal, m_sourceName, &ok)
+					  .trimmed();
+		if (!ok || newName.isEmpty() || newName == m_sourceName)
+			return;
+		OBSSourceAutoRelease existing = obs_get_source_by_name(newName.toUtf8().constData());
+		if (existing && existing != s) {
+			QMessageBox::warning(window(), tr("Name Already Exists"),
+					     tr("A source named \"%1\" already exists.").arg(newName));
+			return;
+		}
+		obs_source_set_name(s, newName.toUtf8().constData());
+	});
+
 	QAction *colorAct = menu.addAction(tr("Track Color…"));
 	connect(colorAct, &QAction::triggered, this, [this]() { m_scribble->showColorPicker(); });
 
