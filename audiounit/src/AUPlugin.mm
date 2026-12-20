@@ -143,14 +143,14 @@ void AUPlugin::create(const Config &config, CreateCallback done)
     Config cfg = config;
     CreateCallback callback = std::move(done);
 
-    // Runs on the setup queue; the result is delivered on the main queue.
-    auto finish = [cfg, callback](AUAudioUnit *unit, const std::string &error, bool outOfProcess) {
-        auto deliver = [callback](std::shared_ptr<AUPlugin> plugin, std::string message) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                callback(plugin, message);
-            });
-        };
+    auto deliver = [callback](std::shared_ptr<AUPlugin> plugin, std::string message) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            callback(plugin, message);
+        });
+    };
 
+    // Final attempt (always in-process when used as a fallback).
+    auto finishFinal = [cfg, deliver](AUAudioUnit *unit, const std::string &error, bool outOfProcess) {
         if (!unit) {
             deliver(nullptr, error);
             return;
@@ -170,20 +170,47 @@ void AUPlugin::create(const Config &config, CreateCallback done)
         deliver(plugin, std::string());
     };
 
-    dispatch_async(dispatch_get_main_queue(), ^{
-        instantiate(cfg, cfg.outOfProcess,
-                    [cfg, finish](AUAudioUnit *unit, const std::string &error, bool outOfProcess) {
-                        if (unit || !outOfProcess) {
-                            finish(unit, error, outOfProcess);
-                            return;
-                        }
+    // Runs on the setup queue; falls back to in-process if out-of-process instantiation or prepare fails.
+    auto finish = [cfg, deliver, finishFinal](AUAudioUnit *unit, const std::string &error, bool outOfProcess) {
+        if (!unit) {
+            if (outOfProcess) {
+                logMessage("[Audio Unit] '%s' could not be loaded in a separate process (%s), "
+                           "loading it in process",
+                           cfg.name.c_str(), error.c_str());
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    instantiate(cfg, false, finishFinal);
+                });
+                return;
+            }
+            deliver(nullptr, error);
+            return;
+        }
 
-                        // Some units can't run out of process; fall back to loading them into OBS.
-                        logMessage("[Audio Unit] '%s' could not be loaded in a separate process (%s), "
-                                   "loading it in process",
-                                   cfg.name.c_str(), error.c_str());
-                        instantiate(cfg, false, finish);
-                    });
+        std::shared_ptr<AUPlugin> plugin(new AUPlugin());
+        plugin->unit = unit;
+        plugin->outOfProcess = outOfProcess && !unit.isLoadedInProcess;
+        plugin->v3 = isV3Component(cfg.desc);
+
+        std::string prepareError;
+        if (!plugin->prepare(cfg, prepareError)) {
+            if (outOfProcess) {
+                logMessage("[Audio Unit] '%s' failed to prepare in a separate process (%s), "
+                           "loading it in process",
+                           cfg.name.c_str(), prepareError.c_str());
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    instantiate(cfg, false, finishFinal);
+                });
+                return;
+            }
+            deliver(nullptr, prepareError);
+            return;
+        }
+
+        deliver(plugin, std::string());
+    };
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        instantiate(cfg, cfg.outOfProcess, finish);
     });
 }
 
