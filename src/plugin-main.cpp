@@ -3,6 +3,10 @@
 #include <obs-frontend-api.h>
 #include <obs-module.h>
 
+// Target OBS 33.0.0 ABI so the plugin loads on both OBS 33.0.x and 33.1.x+.
+#undef LIBOBS_API_VER
+#define LIBOBS_API_VER MAKE_SEMANTIC_VERSION(33, 0, 0)
+
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("obs-audio-console", "en-US")
 
