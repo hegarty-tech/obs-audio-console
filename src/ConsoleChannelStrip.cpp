@@ -213,7 +213,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	});
 	connect(midi, &ConsoleMidiManager::controlMappedValue, this,
 		[this](QString srcId, ConsoleMidiTarget target, float norm, bool) {
-			if (srcId != m_uuid)
+			if (srcId != m_uuid || m_trackDisabled)
 				return;
 			OBSSource src = OBSGetStrongRef(m_weakSource);
 			if (!src)
@@ -324,6 +324,10 @@ void ConsoleChannelStrip::syncFromSource()
 	m_panKnob->setReadOnly(m_trackDisabled);
 	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
 	m_fader->setLocked(m_trackDisabled);
+	m_muteBtn->setEnabled(!m_trackDisabled);
+	m_soloBtn->setEnabled(!m_trackDisabled);
+	m_monBtn->setEnabled(!m_trackDisabled);
+	m_inserts->setEnabled(!m_trackDisabled);
 
 	m_scribble->setSubtitle(m_trackDisabled ? QStringLiteral("DISABLED") : m_categoryText);
 	m_scribble->setColor(m_trackDisabled ? QColor("#4b5362") : m_activeScribbleColor);
