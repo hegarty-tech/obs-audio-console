@@ -145,7 +145,7 @@ void AUPlugin::create(const Config &config, CreateCallback done)
 
     // Runs on the setup queue; the result is delivered on the main queue.
     auto finish = [cfg, callback](AUAudioUnit *unit, const std::string &error, bool outOfProcess) {
-        auto deliver = [callback](std::shared_ptr<AUPlugin> plugin, const std::string &message) {
+        auto deliver = [callback](std::shared_ptr<AUPlugin> plugin, std::string message) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 callback(plugin, message);
             });
