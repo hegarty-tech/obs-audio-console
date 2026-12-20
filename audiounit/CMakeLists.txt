@@ -43,5 +43,6 @@ add_custom_command(TARGET mac-audiounit POST_BUILD
           "${CMAKE_CURRENT_SOURCE_DIR}/data"
           "$<TARGET_BUNDLE_DIR:mac-audiounit>/Contents/Resources"
   COMMAND /usr/bin/codesign --force ${CODESIGN_EXTRA_ARGS} --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:mac-audiounit>"
+  VERBATIM
   COMMENT "Bundling resources and signing mac-audiounit.plugin"
 )

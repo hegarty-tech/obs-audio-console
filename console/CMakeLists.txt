@@ -60,8 +60,9 @@ if(APPLE)
             "${CMAKE_CURRENT_SOURCE_DIR}/data"
             "$<TARGET_BUNDLE_DIR:obs-audio-console>/Contents/Resources"
     COMMAND /usr/bin/install_name_tool -change "${OBS_FRONTEND_API_LIB}" "@rpath/obs-frontend-api.dylib"
-            "$<TARGET_FILE:obs-audio-console>" || true
+            "$<TARGET_FILE:obs-audio-console>"
     COMMAND /usr/bin/codesign --force ${CODESIGN_EXTRA_ARGS} --sign "${CODESIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:obs-audio-console>"
+    VERBATIM
     COMMENT "Bundling resources, fixing rpaths, and signing obs-audio-console.plugin"
   )
 endif()
