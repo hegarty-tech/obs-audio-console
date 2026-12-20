@@ -1,0 +1,474 @@
+#include "ConsoleChannelStrip.hpp"
+
+#include "ConsoleInserts.hpp"
+#include "ConsoleMidi.hpp"
+#include "ConsoleWidgets.hpp"
+
+#include <obs-frontend-api.h>
+
+#include <QApplication>
+#include <QFontDatabase>
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLinearGradient>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QVBoxLayout>
+
+ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts, QWidget *parent)
+	: QFrame(parent),
+	  m_weakSource(OBSGetWeakRef(source)),
+	  m_obsFader(obs_fader_create(OBS_FADER_LOG)),
+	  m_uuid(QString::fromUtf8(obs_source_get_uuid(source))),
+	  m_sourceName(QString::fromUtf8(obs_source_get_name(source))),
+	  m_options(opts)
+{
+	setFrameShape(QFrame::NoFrame);
+	setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+	setFixedWidth(static_cast<int>(m_options.density));
+	setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(this, &QWidget::customContextMenuRequested, this,
+		[this](const QPoint &pos) { showStripContextMenu(mapToGlobal(pos)); });
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(1, 1, 1, 1);
+	root->setSpacing(0);
+
+	// 1. Inserts section
+	auto *insSection = new QWidget(this);
+	insSection->setStyleSheet("background: transparent; border-bottom: 1px solid #121418;");
+	auto *insLay = new QVBoxLayout(insSection);
+	insLay->setContentsMargins(0, 5, 0, 2);
+	insLay->setSpacing(2);
+
+	m_insertsHeader = new QLabel(QStringLiteral("INSERTS"), insSection);
+	m_insertsHeader->setAlignment(Qt::AlignCenter);
+	QFont secFont;
+	secFont.setPointSizeF(7.5);
+	secFont.setWeight(QFont::Bold);
+	m_insertsHeader->setFont(secFont);
+	m_insertsHeader->setStyleSheet("color: #5e6675; background: transparent; border: none;");
+	insLay->addWidget(m_insertsHeader);
+
+	m_inserts = new ConsoleInserts(source, insSection);
+	m_inserts->setAccentColor(consoleAccentColor(m_options.accent));
+	insLay->addWidget(m_inserts);
+	root->addWidget(insSection);
+
+	// 2. Compact Pan section
+	m_panKnob = new ConsolePanKnob(this);
+	m_panKnob->setBalance(obs_source_get_balance_value(source));
+	connect(m_panKnob, &ConsolePanKnob::balanceChanged, this, [this](float bal) {
+		if (OBSSource src = OBSGetStrongRef(m_weakSource))
+			obs_source_set_balance_value(src, bal);
+	});
+	root->addWidget(m_panKnob);
+
+	// 3. Fader + Meter Bay
+	auto *bay = new QWidget(this);
+	bay->setStyleSheet("background: #13151a; border-top: 1px solid #121418; border-bottom: 1px solid #121418;");
+	auto *bayLay = new QHBoxLayout(bay);
+	bayLay->setContentsMargins(4, 8, 4, 6);
+	bayLay->setSpacing(3);
+
+	obs_fader_attach_source(m_obsFader, source);
+	obs_fader_add_callback(m_obsFader, obsVolumeChanged, this);
+
+	m_fader = new ConsoleFader(m_obsFader, bay);
+	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
+	connect(m_fader, &ConsoleFader::deflectionChanged, this, [this](float) { updateDbText(); });
+
+	m_meter = new ConsoleMeter(source, bay);
+
+	bayLay->addWidget(m_fader);
+	bayLay->addWidget(m_meter);
+	root->addWidget(bay, 1);
+
+	// 4. Hardware buttons (M / S / MON)
+	auto *btnWrap = new QWidget(this);
+	auto *btnLay = new QHBoxLayout(btnWrap);
+	btnLay->setContentsMargins(5, 6, 5, 4);
+	btnLay->setSpacing(3);
+
+	m_muteBtn = new ConsoleButton(QStringLiteral("M"), ConsoleButton::Role::Mute, btnWrap);
+	m_soloBtn = new ConsoleButton(QStringLiteral("S"), ConsoleButton::Role::Solo, btnWrap);
+	m_monBtn = new ConsoleButton(QStringLiteral("MON"), ConsoleButton::Role::Monitor, btnWrap);
+
+	connect(m_muteBtn, &QAbstractButton::clicked, this, [this](bool checked) {
+		if (OBSSource src = OBSGetStrongRef(m_weakSource))
+			obs_source_set_muted(src, checked);
+	});
+	connect(m_soloBtn, &QAbstractButton::clicked, this, [this](bool checked) {
+		m_soloed = checked;
+		emit soloToggled(m_uuid, checked);
+	});
+	connect(m_monBtn, &QAbstractButton::clicked, this, [this](bool checked) {
+		if (OBSSource src = OBSGetStrongRef(m_weakSource)) {
+			obs_source_set_monitoring_enabled(src, checked);
+		}
+	});
+
+	btnLay->addWidget(m_muteBtn);
+	btnLay->addWidget(m_soloBtn);
+	btnLay->addWidget(m_monBtn);
+	root->addWidget(btnWrap);
+
+	// 5. Tabular dB readout
+	auto *dbWrap = new QWidget(this);
+	auto *dbLay = new QHBoxLayout(dbWrap);
+	dbLay->setContentsMargins(5, 2, 5, 5);
+	m_dbLabel = new QLabel(dbWrap);
+	m_dbLabel->setAlignment(Qt::AlignCenter);
+	QFont dbFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+	dbFont.setPointSizeF(8.5);
+	m_dbLabel->setFont(dbFont);
+	m_dbLabel->setStyleSheet(
+		"color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 3px;");
+	dbLay->addWidget(m_dbLabel);
+	root->addWidget(dbWrap);
+
+	// 6. Scribble strip
+	m_scribble = new ConsoleScribbleStrip(this);
+	m_scribble->setTitle(m_sourceName);
+	m_scribble->setSubtitle(QStringLiteral("ACTIVE"));
+	QColor scribbleColor = consoleScribbleColor(static_cast<int>(qHash(m_uuid) % 12));
+	{
+		OBSDataAutoRelease priv = obs_source_get_private_settings(source);
+		const char *savedHex = obs_data_get_string(priv, "console_color");
+		if (savedHex && *savedHex) {
+			QColor parsed(QString::fromUtf8(savedHex));
+			if (parsed.isValid())
+				scribbleColor = parsed;
+		}
+	}
+	m_scribble->setColor(scribbleColor);
+	connect(m_scribble, &ConsoleScribbleStrip::colorChanged, this, [this](const QColor &c) {
+		if (OBSSource src = OBSGetStrongRef(m_weakSource)) {
+			OBSDataAutoRelease priv = obs_source_get_private_settings(src);
+			obs_data_set_string(priv, "console_color", c.name().toUtf8().constData());
+		}
+	});
+	connect(m_scribble, &ConsoleScribbleStrip::contextMenuRequested, this, &ConsoleChannelStrip::showStripContextMenu);
+	connect(m_scribble, &ConsoleScribbleStrip::dragOrderMoved, this, [this](const QPoint &gp) {
+		setDraggingHighlight(true);
+		emit dragMoved(m_uuid, gp);
+	});
+	connect(m_scribble, &ConsoleScribbleStrip::dragOrderFinished, this, [this]() {
+		setDraggingHighlight(false);
+		emit dragFinished();
+	});
+	root->addWidget(m_scribble);
+
+	// OBS signals
+	signal_handler_t *sh = obs_source_get_signal_handler(source);
+	m_signals.emplace_back(sh, "mute", obsMutedChanged, this);
+	m_signals.emplace_back(sh, "monitor", obsMonitoringChanged, this);
+	m_signals.emplace_back(sh, "rename", obsRenamed, this);
+	m_signals.emplace_back(sh, "destroy", obsDestroyed, this);
+	m_signals.emplace_back(sh, "remove", obsDestroyed, this);
+
+	// Right-click MIDI Learn on Fader, Pan, M, S, MON
+	auto attachMidi = [this](QWidget *w, ConsoleMidiTarget target) {
+		w->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(w, &QWidget::customContextMenuRequested, this, [this, w, target](const QPoint &pos) {
+			auto *midi = ConsoleMidiManager::instance();
+			QMenu menu(w);
+			if (midi->isLearningTarget(m_uuid, target)) {
+				QAction *c = menu.addAction(tr("Cancel MIDI Learn"));
+				connect(c, &QAction::triggered, midi, &ConsoleMidiManager::cancelLearn);
+			} else {
+				QAction *l = menu.addAction(
+					tr("MIDI Learn %1…").arg(ConsoleMidiManager::targetName(target)));
+				connect(l, &QAction::triggered, this,
+					[midi, id = m_uuid, target]() { midi->startLearn(id, target); });
+			}
+			if (auto b = midi->bindingFor(m_uuid, target)) {
+				QAction *cl = menu.addAction(tr("Clear MIDI (%1)").arg(b->displayLabel()));
+				connect(cl, &QAction::triggered, this,
+					[midi, id = m_uuid, target]() { midi->clearBinding(id, target); });
+			}
+			menu.exec(w->mapToGlobal(pos));
+		});
+	};
+	attachMidi(m_fader, ConsoleMidiTarget::Fader);
+	attachMidi(m_panKnob, ConsoleMidiTarget::Pan);
+	attachMidi(m_muteBtn, ConsoleMidiTarget::Mute);
+	attachMidi(m_soloBtn, ConsoleMidiTarget::Solo);
+	attachMidi(m_monBtn, ConsoleMidiTarget::Monitor);
+
+	auto *midi = ConsoleMidiManager::instance();
+	connect(midi, &ConsoleMidiManager::learnStateChanged, this, [this, midi](bool, QString, ConsoleMidiTarget) {
+		m_fader->setMidiLearning(midi->isLearningTarget(m_uuid, ConsoleMidiTarget::Fader));
+		m_panKnob->setMidiLearning(midi->isLearningTarget(m_uuid, ConsoleMidiTarget::Pan));
+		m_muteBtn->setMidiLearning(midi->isLearningTarget(m_uuid, ConsoleMidiTarget::Mute));
+		m_soloBtn->setMidiLearning(midi->isLearningTarget(m_uuid, ConsoleMidiTarget::Solo));
+		m_monBtn->setMidiLearning(midi->isLearningTarget(m_uuid, ConsoleMidiTarget::Monitor));
+	});
+	connect(midi, &ConsoleMidiManager::controlMappedValue, this,
+		[this](QString srcId, ConsoleMidiTarget target, float norm, bool) {
+			if (srcId != m_uuid)
+				return;
+			OBSSource src = OBSGetStrongRef(m_weakSource);
+			if (!src)
+				return;
+			switch (target) {
+			case ConsoleMidiTarget::Fader:
+				obs_fader_set_deflection(m_obsFader, norm);
+				m_fader->setDeflection(norm);
+				updateDbText();
+				break;
+			case ConsoleMidiTarget::Pan:
+				obs_source_set_balance_value(src, norm);
+				m_panKnob->setBalance(norm);
+				break;
+			case ConsoleMidiTarget::Mute:
+				obs_source_set_muted(src, !obs_source_muted(src));
+				break;
+			case ConsoleMidiTarget::Solo:
+				m_soloed = !m_soloed;
+				setSoloChecked(m_soloed);
+				emit soloToggled(m_uuid, m_soloed);
+				break;
+			case ConsoleMidiTarget::Monitor: {
+				bool nowOn = !obs_source_get_monitoring_enabled(src);
+				obs_source_set_monitoring_enabled(src, nowOn);
+				syncFromSource();
+				break;
+			}
+			default:
+				break;
+			}
+		});
+
+	applyOptions(m_options);
+	syncFromSource();
+}
+
+ConsoleChannelStrip::~ConsoleChannelStrip()
+{
+	obs_fader_remove_callback(m_obsFader, obsVolumeChanged, this);
+	m_signals.clear();
+}
+
+void ConsoleChannelStrip::obsVolumeChanged(void *param, float)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(param);
+	QMetaObject::invokeMethod(
+		self,
+		[self]() {
+			self->m_fader->setDeflection(obs_fader_get_deflection(self->m_obsFader));
+			self->updateDbText();
+		},
+		Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsMutedChanged(void *data, calldata_t *)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QMetaObject::invokeMethod(self, [self]() { self->syncFromSource(); }, Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsMonitoringChanged(void *data, calldata_t *)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QMetaObject::invokeMethod(self, [self]() { self->syncFromSource(); }, Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsRenamed(void *data, calldata_t *params)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QString newName = QString::fromUtf8(calldata_string(params, "new_name"));
+	QMetaObject::invokeMethod(
+		self,
+		[self, newName]() {
+			self->m_sourceName = newName;
+			self->m_scribble->setTitle(newName);
+		},
+		Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsDestroyed(void *data, calldata_t *)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QString id = self->m_uuid;
+	QMetaObject::invokeMethod(self, [self, id]() { emit self->sourceDestroyed(id); }, Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::syncFromSource()
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return;
+	m_muted = obs_source_muted(src);
+	m_monitoring = obs_source_get_monitoring_enabled(src);
+	m_muteBtn->setChecked(m_muted);
+	m_monBtn->setChecked(m_monitoring);
+	m_meter->setMuted(m_muted && !m_monitoring);
+	m_panKnob->setBalance(obs_source_get_balance_value(src));
+	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
+	updateDbText();
+}
+
+void ConsoleChannelStrip::updateDbText()
+{
+	float db = obs_fader_get_db(m_obsFader);
+	m_dbLabel->setText(db < -96.0f ? QStringLiteral("-∞ dB") : QString::number(db, 'f', 1).append(" dB"));
+}
+
+void ConsoleChannelStrip::applyOptions(const ConsoleOptions &opts)
+{
+	m_options = opts;
+	const bool compact = (opts.density == ConsoleDensity::Compact);
+	setFixedWidth(static_cast<int>(opts.density));
+	const QColor acc = consoleAccentColor(opts.accent);
+	m_inserts->setAccentColor(acc);
+	m_panKnob->setAccentColor(acc);
+	m_fader->setCompact(compact);
+	m_meter->setMeterStyle(opts.meterStyle);
+	m_monBtn->setAccentColor(acc);
+	update();
+}
+
+void ConsoleChannelStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
+{
+	m_insertsHeader->setVisible(!collapsedInserts);
+	m_inserts->setCollapsedMode(collapsedInserts);
+	m_scribble->setUltraShort(ultraShort);
+}
+
+void ConsoleChannelStrip::setCategoryText(const QString &category)
+{
+	m_scribble->setSubtitle(category);
+}
+
+void ConsoleChannelStrip::setSoloChecked(bool solo)
+{
+	m_soloed = solo;
+	QSignalBlocker b(m_soloBtn);
+	m_soloBtn->setChecked(solo);
+}
+
+void ConsoleChannelStrip::setDraggingHighlight(bool dragging)
+{
+	m_draggingHighlight = dragging;
+	update();
+}
+
+void ConsoleChannelStrip::setDragPlaceholder(bool placeholder)
+{
+	m_dragPlaceholder = placeholder;
+	if (placeholder) {
+		auto *eff = new QGraphicsOpacityEffect(this);
+		eff->setOpacity(0.22);
+		setGraphicsEffect(eff);
+	} else {
+		setGraphicsEffect(nullptr);
+	}
+	update();
+}
+
+void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return;
+
+	QMenu menu(this);
+	QAction *colorAct = menu.addAction(tr("Track Color…"));
+	connect(colorAct, &QAction::triggered, this, [this]() { m_scribble->showColorPicker(); });
+
+	menu.addSeparator();
+	QAction *leftAct = menu.addAction(tr("Move Track Left"));
+	connect(leftAct, &QAction::triggered, this, [this]() { emit moveRequested(m_uuid, -1); });
+	QAction *rightAct = menu.addAction(tr("Move Track Right"));
+	connect(rightAct, &QAction::triggered, this, [this]() { emit moveRequested(m_uuid, 1); });
+	QAction *resetAct = menu.addAction(tr("Reset Track Order"));
+	connect(resetAct, &QAction::triggered, this, &ConsoleChannelStrip::resetOrderRequested);
+
+	menu.addSeparator();
+	QAction *filtersAct = menu.addAction(tr("Filters"));
+	connect(filtersAct, &QAction::triggered, this, [this]() {
+		if (OBSSource s = OBSGetStrongRef(m_weakSource))
+			obs_frontend_open_source_filters(s);
+	});
+	QAction *propsAct = menu.addAction(tr("Properties"));
+	connect(propsAct, &QAction::triggered, this, [this]() {
+		if (OBSSource s = OBSGetStrongRef(m_weakSource))
+			obs_frontend_open_source_properties(s);
+	});
+
+	menu.exec(globalPos);
+}
+
+void ConsoleChannelStrip::paintEvent(QPaintEvent *)
+{
+	QPainter p(this);
+	p.setRenderHint(QPainter::Antialiasing, true);
+
+	const QColor acc = consoleAccentColor(m_options.accent);
+	QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+
+	if (m_dragPlaceholder) {
+		p.setPen(QPen(acc, 1.5, Qt::DashLine));
+		p.setBrush(QColor(17, 20, 26, 200));
+		p.drawRoundedRect(r.adjusted(1.0, 1.0, -1.0, -1.0), 5.0, 5.0);
+		return;
+	}
+
+	QLinearGradient bg(r.topLeft(), r.bottomLeft());
+	bg.setColorAt(0.0, m_draggingHighlight ? QColor("#2a303b") : QColor("#21252c"));
+	bg.setColorAt(0.45, m_draggingHighlight ? QColor("#222731") : QColor("#1b1e24"));
+	bg.setColorAt(1.0, QColor("#171a1f"));
+
+	p.setPen(m_draggingHighlight ? QPen(acc, 1.8) : QPen(QColor("#2b303a"), 1.0));
+	p.setBrush(bg);
+	p.drawRoundedRect(r, 5.0, 5.0);
+}
+
+void ConsoleChannelStrip::mousePressEvent(QMouseEvent *event)
+{
+	if (event->button() == Qt::LeftButton) {
+		m_pressActive = true;
+		m_dragStarted = false;
+		m_pressPos = event->globalPosition().toPoint();
+		event->accept();
+		return;
+	}
+	QFrame::mousePressEvent(event);
+}
+
+void ConsoleChannelStrip::mouseMoveEvent(QMouseEvent *event)
+{
+	if (m_pressActive && (event->buttons() & Qt::LeftButton)) {
+		QPoint gp = event->globalPosition().toPoint();
+		if (!m_dragStarted && (gp - m_pressPos).manhattanLength() >= QApplication::startDragDistance()) {
+			m_dragStarted = true;
+			setCursor(Qt::ClosedHandCursor);
+			setDraggingHighlight(true);
+		}
+		if (m_dragStarted) {
+			emit dragMoved(m_uuid, gp);
+			event->accept();
+			return;
+		}
+	}
+	QFrame::mouseMoveEvent(event);
+}
+
+void ConsoleChannelStrip::mouseReleaseEvent(QMouseEvent *event)
+{
+	if (m_pressActive && event->button() == Qt::LeftButton) {
+		m_pressActive = false;
+		if (m_dragStarted) {
+			m_dragStarted = false;
+			unsetCursor();
+			setDraggingHighlight(false);
+			emit dragFinished();
+		}
+		event->accept();
+		return;
+	}
+	QFrame::mouseReleaseEvent(event);
+}
