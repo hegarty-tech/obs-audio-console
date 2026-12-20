@@ -1563,6 +1563,39 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	midiFooter->addWidget(m_midiClearBtn, 0);
 	root->addLayout(midiFooter);
 
+	// Hidden Tracks section
+	auto *sep2 = new QFrame(this);
+	sep2->setFixedHeight(1);
+	sep2->setStyleSheet("background: #2a2f38;");
+	root->addWidget(sep2);
+
+	auto *hiddenLbl = new QLabel(tr("HIDDEN TRACKS"), this);
+	hiddenLbl->setFont(uiFont(8.0, QFont::Bold));
+	hiddenLbl->setStyleSheet("color: #7c8594; background: transparent;");
+	root->addWidget(hiddenLbl);
+
+	auto *hiddenWell = new QFrame(this);
+	hiddenWell->setStyleSheet("background: #111317; border: 1px solid #2a2f38; border-radius: 5px;");
+	auto *hiddenRow = new QHBoxLayout(hiddenWell);
+	hiddenRow->setContentsMargins(2, 2, 2, 2);
+	hiddenRow->setSpacing(2);
+
+	m_showHiddenBtn = new ConsolePopupOptionButton(tr("Show Hidden"), this);
+	m_showHiddenBtn->setCheckable(true);
+	connect(m_showHiddenBtn, &QAbstractButton::clicked, this, [this](bool checked) {
+		emit showHiddenToggled(checked);
+	});
+
+	m_unhideAllBtn = new ConsolePopupOptionButton(tr("Unhide All"), this);
+	m_unhideAllBtn->setCheckable(false);
+	connect(m_unhideAllBtn, &QAbstractButton::clicked, this, [this]() {
+		emit unhideAllClicked();
+	});
+
+	hiddenRow->addWidget(m_showHiddenBtn);
+	hiddenRow->addWidget(m_unhideAllBtn);
+	root->addWidget(hiddenWell);
+
 	connect(ConsoleMidiManager::instance(), &ConsoleMidiManager::devicesChanged, this,
 		&ConsoleOptionsPopup::refreshMidiSection);
 	connect(ConsoleMidiManager::instance(), &ConsoleMidiManager::bindingsChanged, this,
@@ -1601,6 +1634,17 @@ void ConsoleOptionsPopup::refreshMidiSection()
 	m_midiStatusLabel->setText(count == 0 ? tr("Right-click control to learn")
 					      : tr("%1 MIDI mapping(s)").arg(count));
 	m_midiClearBtn->setVisible(count > 0);
+}
+
+void ConsoleOptionsPopup::setHiddenInfo(bool showHidden, int hiddenCount)
+{
+	if (m_showHiddenBtn) {
+		m_showHiddenBtn->setChecked(showHidden);
+		m_showHiddenBtn->setText(hiddenCount > 0 ? tr("Show (%1)").arg(hiddenCount) : tr("Show Hidden"));
+	}
+	if (m_unhideAllBtn) {
+		m_unhideAllBtn->setEnabled(hiddenCount > 0);
+	}
 }
 
 void ConsoleOptionsPopup::setOptions(const ConsoleOptions &opts)

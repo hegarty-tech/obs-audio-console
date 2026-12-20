@@ -76,6 +76,11 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 
 	m_optionsPopup = new ConsoleOptionsPopup(m_options, this);
 	connect(m_optionsPopup, &ConsoleOptionsPopup::optionsChanged, this, &ConsoleDock::applyOptions);
+	connect(m_optionsPopup, &ConsoleOptionsPopup::showHiddenToggled, this, [this](bool show) {
+		m_showHidden = show;
+		queueLayoutUpdate();
+	});
+	connect(m_optionsPopup, &ConsoleOptionsPopup::unhideAllClicked, this, &ConsoleDock::handleUnhideAll);
 	connect(m_optionsPopup, &ConsoleOptionsPopup::aboutToHide, this, [this]() { m_gearBtn->setPopupOpen(false); });
 	connect(m_gearBtn, &QAbstractButton::clicked, this, [this]() {
 		if (m_optionsPopup->isVisible()) {
@@ -84,6 +89,7 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 		}
 		m_optionsPopup->setOptions(m_options);
 		m_optionsPopup->refreshMidiSection();
+		m_optionsPopup->setHiddenInfo(m_showHidden, m_hiddenCount);
 		m_optionsPopup->adjustSize();
 		QPoint below = m_gearBtn->mapToGlobal(
 			QPoint(m_gearBtn->width() - m_optionsPopup->width(), m_gearBtn->height() + 4));
@@ -298,6 +304,8 @@ void ConsoleDock::addSourceByUuid(const QString &uuid)
 	connect(strip, &ConsoleChannelStrip::dragFinished, this, &ConsoleDock::handleStripDragFinished);
 	connect(strip, &ConsoleChannelStrip::moveRequested, this, &ConsoleDock::handleStripMoveRequested);
 	connect(strip, &ConsoleChannelStrip::resetOrderRequested, this, &ConsoleDock::handleResetOrder);
+	connect(strip, &ConsoleChannelStrip::hideStateChanged, this, &ConsoleDock::queueLayoutUpdate);
+	connect(strip, &ConsoleChannelStrip::unhideAllRequested, this, &ConsoleDock::handleUnhideAll);
 	connect(strip, &ConsoleChannelStrip::sourceDestroyed, this, &ConsoleDock::removeSourceByUuid);
 
 	m_strips[uuid] = strip;
@@ -358,6 +366,7 @@ void ConsoleDock::updateStripLayout()
 	});
 
 	int idx = 0;
+	m_hiddenCount = 0;
 	for (ConsoleChannelStrip *strip : list) {
 		OBSSource src = OBSGetStrongRef(strip->weakSource());
 		if (!src) {
@@ -368,16 +377,22 @@ void ConsoleDock::updateStripLayout()
 		const bool isActive = obs_source_active(src) && obs_source_audio_active(src);
 		OBSDataAutoRelease priv = obs_source_get_private_settings(src);
 		const bool isHidden = obs_data_get_bool(priv, "mixer_hidden");
+		if (isHidden)
+			++m_hiddenCount;
 
-		strip->setCategoryText(isGlobal ? QStringLiteral("GLOBAL")
-						: (isActive ? QStringLiteral("ACTIVE") : QStringLiteral("INACTIVE")));
+		strip->setCategoryText(isHidden ? QStringLiteral("HIDDEN")
+						: (isGlobal ? QStringLiteral("GLOBAL")
+							    : (isActive ? QStringLiteral("ACTIVE")
+									: QStringLiteral("INACTIVE"))));
 
 		m_stripLayout->insertWidget(idx++, strip);
-		if (!isHidden && (isGlobal || isActive))
+		if ((isHidden && m_showHidden) || (!isHidden && (isGlobal || isActive)))
 			strip->show();
 		else
 			strip->hide();
 	}
+	if (m_optionsPopup)
+		m_optionsPopup->setHiddenInfo(m_showHidden, m_hiddenCount);
 }
 
 void ConsoleDock::applyOptions(const ConsoleOptions &opts)
@@ -524,6 +539,20 @@ void ConsoleDock::handleResetOrder()
 {
 	m_trackOrder.clear();
 	ConsoleConfig::instance().setTrackOrder(m_trackOrder);
+	queueLayoutUpdate();
+}
+
+void ConsoleDock::handleUnhideAll()
+{
+	for (const auto &[id, strip] : m_strips) {
+		if (!strip)
+			continue;
+		if (OBSSource src = OBSGetStrongRef(strip->weakSource())) {
+			OBSDataAutoRelease priv = obs_source_get_private_settings(src);
+			obs_data_set_bool(priv, "mixer_hidden", false);
+		}
+	}
+	m_showHidden = false;
 	queueLayoutUpdate();
 }
 
