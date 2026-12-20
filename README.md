@@ -1,3 +1,13 @@
+<p align="left">
+  <a href="https://hegarty.tech">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/hegarty-logo-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/hegarty-logo-light.png">
+      <img src="docs/images/hegarty-logo-dark.png" alt="hegarty.tech" height="36">
+    </picture>
+  </a>
+</p>
+
 # OBS Audio Console & Audio Unit Suite
 
 A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for **OBS Studio 33+**.

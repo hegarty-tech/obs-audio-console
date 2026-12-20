@@ -3,38 +3,40 @@
 <head>
 <meta charset="UTF-8">
 <style>
+  :root {
+    color-scheme: light dark;
+  }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-    color: #e5e7eb;
+    color: #1f2937;
     background: transparent;
     margin: 0;
-    padding: 8px 4px;
+    padding: 6px 4px;
     line-height: 1.5;
     font-size: 13px;
   }
-  .brand {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: #34d399;
-    margin-bottom: 4px;
+  .logo-dark { display: none; }
+  .logo-light { display: block; }
+  .logo {
+    height: 30px;
+    width: auto;
+    margin-bottom: 12px;
   }
   h1 {
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 700;
-    margin: 0 0 10px;
-    color: #f8fafc;
+    margin: 0 0 8px;
+    color: #111827;
   }
   p {
     margin: 0 0 10px;
-    color: #cbd5e1;
+    color: #374151;
   }
   .steps {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    background: rgba(0, 0, 0, 0.04);
+    border: 1px solid rgba(0, 0, 0, 0.10);
     border-radius: 8px;
-    padding: 12px 14px;
+    padding: 11px 14px;
     margin: 12px 0;
   }
   ol {
@@ -43,22 +45,40 @@
   }
   li {
     margin: 5px 0;
-    color: #e2e8f0;
+    color: #1f2937;
   }
   strong {
-    color: #ffffff;
+    color: #111827;
   }
   .links {
-    margin-top: 14px;
+    margin-top: 12px;
     font-size: 11.5px;
-    color: #94a3b8;
+    color: #6b7280;
+  }
+  .accent {
+    color: #e65c1e;
+    font-weight: 600;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e5e7eb; }
+    .logo-dark { display: block; }
+    .logo-light { display: none; }
+    h1, strong { color: #f8fafc; }
+    p { color: #cbd5e1; }
+    li { color: #e2e8f0; }
+    .steps {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.10);
+    }
+    .links { color: #94a3b8; }
   }
 </style>
 </head>
 <body>
-  <div class="brand">hegarty.tech · Ready to Mix</div>
+  <img class="logo logo-light" src="logo-light.png" alt="hegarty.tech">
+  <img class="logo logo-dark" src="logo-dark.png" alt="hegarty.tech">
   <h1>Installation Complete</h1>
-  <p>Both <strong>obs-audio-console.plugin</strong> and <strong>mac-audiounit.plugin</strong> have been installed for OBS Studio.</p>
+  <p>Both <strong>obs-audio-console.plugin</strong> and <strong>mac-audiounit.plugin</strong> are now installed for OBS Studio.</p>
 
   <div class="steps">
     <ol>
@@ -69,6 +89,6 @@
     </ol>
   </div>
 
-  <p class="links">More tools &amp; updates at <strong>hegarty.tech</strong> · github.com/hegarty-tech/obs-audio-console</p>
+  <p class="links">More software for musicians &amp; creators at <span class="accent">hegarty.tech</span> · github.com/hegarty-tech/obs-audio-console</p>
 </body>
 </html>

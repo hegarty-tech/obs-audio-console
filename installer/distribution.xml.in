@@ -4,6 +4,8 @@
   <organization>tech.hegarty</organization>
   <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="true"/>
   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <background file="bg-light.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
+  <background-darkAqua file="bg-dark.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
   <welcome file="welcome.html" mime-type="text/html"/>
   <license file="LICENSE" mime-type="text/plain"/>
   <conclusion file="conclusion.html" mime-type="text/html"/>

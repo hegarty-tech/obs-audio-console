@@ -203,7 +203,7 @@ jobs:
           cp -R build/console/obs-audio-console.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
           cp -R build/audiounit/mac-audiounit.plugin pkgroot/Library/Application\ Support/obs-studio/plugins/
 
-          cp installer/welcome.html installer/conclusion.html LICENSE pkgres/
+          cp installer/welcome.html installer/conclusion.html installer/*.png LICENSE pkgres/
           sed "s/@VERSION@/${PKG_VER}/g" installer/distribution.xml.in > pkgres/distribution.xml
 
           pkgbuild \
