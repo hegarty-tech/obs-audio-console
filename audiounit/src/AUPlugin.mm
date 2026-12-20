@@ -59,13 +59,24 @@ static std::string describeStatus(OSStatus status)
     return buf;
 }
 
-// Resizes the editor window when the plug-in changes its preferred size (AUv3 views often report it late).
+// Coordinates window <-> plug-in view resizing without Auto Layout locking:
+// - AUv3 & generic views are user-resizable: dragging the window resizes the plug-in view directly.
+// - AUv2 views draw at their own size: when the plug-in resizes itself (internal corner handle or zoom menu),
+//   the window follows via NSViewFrameDidChangeNotification and preferredContentSize KVO.
 @interface OBSAUEditorObserver : NSObject
 @property (nonatomic, weak) NSWindow *window;
 @property (nonatomic, weak) NSViewController *controller;
+@property (nonatomic, weak) NSView *pluginView;
+@property (nonatomic, assign) BOOL userResizable;
+@property (nonatomic, assign) NSSize lastSetSize;
 @end
 
 @implementation OBSAUEditorObserver
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 - (void)observeValueForKeyPath:(NSString *)keyPath
                       ofObject:(id)object
                         change:(NSDictionary<NSKeyValueChangeKey, id> *)change
@@ -78,14 +89,61 @@ static std::string describeStatus(OSStatus status)
     dispatch_async(dispatch_get_main_queue(), ^{
         NSWindow *window = self.window;
         NSViewController *controller = self.controller;
+        NSView *pluginView = self.pluginView;
         if (!window || !controller) {
             return;
         }
         NSSize size = controller.preferredContentSize;
-        if (size.width >= 1 && size.height >= 1) {
-            [window setContentSize:size];
+        if (size.width >= 10 && size.height >= 10) {
+            if (std::abs(size.width - self.lastSetSize.width) > 1.0 ||
+                std::abs(size.height - self.lastSetSize.height) > 1.0) {
+                self.lastSetSize = size;
+                [window setContentSize:size];
+                if (pluginView) {
+                    pluginView.frame = NSMakeRect(0, 0, size.width, size.height);
+                }
+            }
         }
     });
+}
+
+- (void)pluginViewFrameDidChange:(NSNotification *)note
+{
+    (void) note;
+    if (self.userResizable) {
+        return;
+    }
+    NSWindow *window = self.window;
+    NSView *pluginView = self.pluginView;
+    if (!window || !pluginView) {
+        return;
+    }
+    NSSize newSize = pluginView.frame.size;
+    if (newSize.width <= 10 || newSize.height <= 10) {
+        return;
+    }
+    if (std::abs(newSize.width - self.lastSetSize.width) > 1.0 ||
+        std::abs(newSize.height - self.lastSetSize.height) > 1.0) {
+        self.lastSetSize = newSize;
+        pluginView.frame = NSMakeRect(0, 0, newSize.width, newSize.height);
+        [window setContentSize:newSize];
+    }
+}
+
+- (void)windowDidResize:(NSNotification *)note
+{
+    (void) note;
+    if (!self.userResizable) {
+        return;
+    }
+    NSWindow *window = self.window;
+    NSView *pluginView = self.pluginView;
+    if (!window || !pluginView || !window.contentView) {
+        return;
+    }
+    NSRect bounds = window.contentView.bounds;
+    self.lastSetSize = bounds.size;
+    pluginView.frame = bounds;
 }
 @end
 
@@ -630,8 +688,16 @@ void AUPlugin::showEditor(const std::string &title)
                 size = NSMakeSize(480, 320);
             }
 
+            const bool isGeneric = [controller isKindOfClass:[AUGenericViewController class]];
+            // AUv3 and generic views lay themselves out to any host frame; AUv2 views draw at their own size
+            // and resize themselves via their own internal corner handle / zoom menu.
+            const bool userResizable = self->v3 || isGeneric;
+
             NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                                      NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+                                      NSWindowStyleMaskMiniaturizable;
+            if (userResizable) {
+                style |= NSWindowStyleMaskResizable;
+            }
             NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.width, size.height)
                                                            styleMask:style
                                                              backing:NSBackingStoreBuffered
@@ -642,25 +708,38 @@ void AUPlugin::showEditor(const std::string &title)
             // while hiding cleanly when switching away from OBS.
             window.level = NSFloatingWindowLevel + 1;
             window.hidesOnDeactivate = YES;
-            if ([controller isKindOfClass:[AUGenericViewController class]]) {
-                // As a content view controller the generic view shrinks the window to its (empty) fitting size,
-                // so host it in a plain container that the user can resize.
-                NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
-                view.frame = container.bounds;
-                view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-                [container addSubview:view];
-                window.contentView = container;
-                window.contentMinSize = NSMakeSize(320, 120);
-            } else {
-                window.contentViewController = controller;
+            if (userResizable) {
+                window.contentMinSize = isGeneric ? NSMakeSize(320, 120) : NSMakeSize(200, 150);
             }
+
+            // Host the AU view in a plain container with autoresizingMask = 0 so Auto Layout never pins
+            // the window to a fixed size or fights an AUv2 plug-in's own resize handle.
+            NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
+            view.autoresizingMask = NSViewNotSizable;
+            view.frame = NSMakeRect(0, 0, size.width, size.height);
+            view.postsFrameChangedNotifications = YES;
+            [container addSubview:view];
+            window.contentView = container;
             [window setContentSize:size];
             [window center];
 
             OBSAUEditorObserver *observer = [[OBSAUEditorObserver alloc] init];
             observer.window = window;
             observer.controller = controller;
+            observer.pluginView = view;
+            observer.userResizable = userResizable ? YES : NO;
+            observer.lastSetSize = size;
             [controller addObserver:observer forKeyPath:@"preferredContentSize" options:0 context:nullptr];
+            [[NSNotificationCenter defaultCenter] addObserver:observer
+                                                     selector:@selector(pluginViewFrameDidChange:)
+                                                         name:NSViewFrameDidChangeNotification
+                                                       object:view];
+            if (userResizable) {
+                [[NSNotificationCenter defaultCenter] addObserver:observer
+                                                         selector:@selector(windowDidResize:)
+                                                             name:NSWindowDidResizeNotification
+                                                           object:window];
+            }
             objc_setAssociatedObject(window, kEditorObserverKey, observer, OBJC_ASSOCIATION_RETAIN);
 
             self->editorWindow = window;
