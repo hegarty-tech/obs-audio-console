@@ -55,7 +55,9 @@ private:
 	void handleStripDragFinished();
 	void handleStripMoveRequested(QString uuid, int delta);
 	void handleResetOrder();
+	void setSourceHidden(const QString &uuid, bool hidden);
 	void handleUnhideAll();
+	QList<QPair<QString, QString>> hiddenTracksList() const;
 
 	void handleSoloToggled(QString uuid, bool solo);
 	void handleMasterMuteToggled(bool muted);
@@ -93,7 +95,5 @@ private:
 
 	bool m_collapsedInserts = false;
 	bool m_ultraShort = false;
-	bool m_showHidden = false;
-	int m_hiddenCount = 0;
 	bool m_windowFilterInstalled = false;
 };

@@ -302,12 +302,12 @@ public:
 
 	void setOptions(const ConsoleOptions &opts);
 	void refreshMidiSection();
-	void setHiddenInfo(bool showHidden, int hiddenCount);
+	void setHiddenTracks(const QList<QPair<QString, QString>> &hiddenTracks);
 	ConsoleOptions options() const { return m_options; }
 
 signals:
 	void optionsChanged(const ConsoleOptions &opts);
-	void showHiddenToggled(bool showHidden);
+	void unhideTrackClicked(QString uuid);
 	void unhideAllClicked();
 	void aboutToHide();
 
@@ -330,6 +330,7 @@ private:
 	class QComboBox *m_midiChannelCombo = nullptr;
 	QLabel *m_midiStatusLabel = nullptr;
 	QAbstractButton *m_midiClearBtn = nullptr;
-	QAbstractButton *m_showHiddenBtn = nullptr;
+	QWidget *m_hiddenListContainer = nullptr;
+	class QVBoxLayout *m_hiddenListLayout = nullptr;
 	QAbstractButton *m_unhideAllBtn = nullptr;
 };

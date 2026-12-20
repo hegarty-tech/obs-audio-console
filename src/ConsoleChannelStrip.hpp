@@ -36,7 +36,6 @@ public:
 	bool isTrackDisabled() const { return m_trackDisabled; }
 	void setTrackDisabled(bool disabled);
 	bool isTrackHidden() const;
-	void setTrackHidden(bool hidden);
 	void setDragPlaceholder(bool placeholder);
 	void setDraggingHighlight(bool dragging);
 
@@ -46,7 +45,7 @@ signals:
 	void dragFinished();
 	void moveRequested(QString uuid, int delta);
 	void resetOrderRequested();
-	void hideStateChanged(bool hidden);
+	void hideRequested(QString uuid, bool hidden);
 	void unhideAllRequested();
 	void sourceDestroyed(QString uuid);
 

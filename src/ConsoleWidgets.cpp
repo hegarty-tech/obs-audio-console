@@ -1563,38 +1563,35 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	midiFooter->addWidget(m_midiClearBtn, 0);
 	root->addLayout(midiFooter);
 
-	// Hidden Tracks section
+	// Hidden Tracks section (individual per-track unhide + Unhide All)
 	auto *sep2 = new QFrame(this);
 	sep2->setFixedHeight(1);
 	sep2->setStyleSheet("background: #2a2f38;");
 	root->addWidget(sep2);
 
+	auto *hiddenHdrRow = new QHBoxLayout();
+	hiddenHdrRow->setContentsMargins(0, 0, 0, 0);
+	hiddenHdrRow->setSpacing(6);
+
 	auto *hiddenLbl = new QLabel(tr("HIDDEN TRACKS"), this);
 	hiddenLbl->setFont(uiFont(8.0, QFont::Bold));
 	hiddenLbl->setStyleSheet("color: #7c8594; background: transparent;");
-	root->addWidget(hiddenLbl);
-
-	auto *hiddenWell = new QFrame(this);
-	hiddenWell->setStyleSheet("background: #111317; border: 1px solid #2a2f38; border-radius: 5px;");
-	auto *hiddenRow = new QHBoxLayout(hiddenWell);
-	hiddenRow->setContentsMargins(2, 2, 2, 2);
-	hiddenRow->setSpacing(2);
-
-	m_showHiddenBtn = new ConsolePopupOptionButton(tr("Show Hidden"), this);
-	m_showHiddenBtn->setCheckable(true);
-	connect(m_showHiddenBtn, &QAbstractButton::clicked, this, [this](bool checked) {
-		emit showHiddenToggled(checked);
-	});
 
 	m_unhideAllBtn = new ConsolePopupOptionButton(tr("Unhide All"), this);
 	m_unhideAllBtn->setCheckable(false);
-	connect(m_unhideAllBtn, &QAbstractButton::clicked, this, [this]() {
-		emit unhideAllClicked();
-	});
+	m_unhideAllBtn->setFixedWidth(68);
+	connect(m_unhideAllBtn, &QAbstractButton::clicked, this, &ConsoleOptionsPopup::unhideAllClicked);
 
-	hiddenRow->addWidget(m_showHiddenBtn);
-	hiddenRow->addWidget(m_unhideAllBtn);
-	root->addWidget(hiddenWell);
+	hiddenHdrRow->addWidget(hiddenLbl, 1);
+	hiddenHdrRow->addWidget(m_unhideAllBtn, 0);
+	root->addLayout(hiddenHdrRow);
+
+	m_hiddenListContainer = new QFrame(this);
+	m_hiddenListContainer->setStyleSheet("background: #111317; border: 1px solid #2a2f38; border-radius: 5px;");
+	m_hiddenListLayout = new QVBoxLayout(m_hiddenListContainer);
+	m_hiddenListLayout->setContentsMargins(3, 3, 3, 3);
+	m_hiddenListLayout->setSpacing(2);
+	root->addWidget(m_hiddenListContainer);
 
 	connect(ConsoleMidiManager::instance(), &ConsoleMidiManager::devicesChanged, this,
 		&ConsoleOptionsPopup::refreshMidiSection);
@@ -1636,15 +1633,41 @@ void ConsoleOptionsPopup::refreshMidiSection()
 	m_midiClearBtn->setVisible(count > 0);
 }
 
-void ConsoleOptionsPopup::setHiddenInfo(bool showHidden, int hiddenCount)
+void ConsoleOptionsPopup::setHiddenTracks(const QList<QPair<QString, QString>> &hiddenTracks)
 {
-	if (m_showHiddenBtn) {
-		m_showHiddenBtn->setChecked(showHidden);
-		m_showHiddenBtn->setText(hiddenCount > 0 ? tr("Show (%1)").arg(hiddenCount) : tr("Show Hidden"));
+	if (!m_hiddenListLayout)
+		return;
+
+	while (QLayoutItem *item = m_hiddenListLayout->takeAt(0)) {
+		if (QWidget *w = item->widget()) {
+			w->hide();
+			w->deleteLater();
+		}
+		delete item;
 	}
+
+	if (hiddenTracks.isEmpty()) {
+		auto *emptyLbl = new QLabel(tr("No hidden tracks"), m_hiddenListContainer);
+		emptyLbl->setAlignment(Qt::AlignCenter);
+		emptyLbl->setFont(uiFont(9.5));
+		emptyLbl->setStyleSheet("color: #5e6675; background: transparent; border: none; padding: 4px;");
+		m_hiddenListLayout->addWidget(emptyLbl);
+	} else {
+		for (const auto &[uuid, name] : hiddenTracks) {
+			auto *btn = new ConsolePopupOptionButton(QStringLiteral("Show: %1").arg(name),
+								 m_hiddenListContainer);
+			btn->setCheckable(false);
+			btn->setToolTip(tr("Click to unhide \"%1\"").arg(name));
+			connect(btn, &QAbstractButton::clicked, this,
+				[this, id = uuid]() { emit unhideTrackClicked(id); });
+			m_hiddenListLayout->addWidget(btn);
+		}
+	}
+
 	if (m_unhideAllBtn) {
-		m_unhideAllBtn->setEnabled(hiddenCount > 0);
+		m_unhideAllBtn->setVisible(!hiddenTracks.isEmpty());
 	}
+	adjustSize();
 }
 
 void ConsoleOptionsPopup::setOptions(const ConsoleOptions &opts)

@@ -380,16 +380,6 @@ bool ConsoleChannelStrip::isTrackHidden() const
 	return obs_data_get_bool(priv, "mixer_hidden");
 }
 
-void ConsoleChannelStrip::setTrackHidden(bool hidden)
-{
-	OBSSource src = OBSGetStrongRef(m_weakSource);
-	if (!src)
-		return;
-	OBSDataAutoRelease priv = obs_source_get_private_settings(src);
-	obs_data_set_bool(priv, "mixer_hidden", hidden);
-	emit hideStateChanged(hidden);
-}
-
 void ConsoleChannelStrip::updateDbText()
 {
 	float db = obs_fader_get_db(m_obsFader);
@@ -489,7 +479,7 @@ void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 
 	const bool hidden = isTrackHidden();
 	QAction *hideAct = menu.addAction(hidden ? tr("Unhide Track") : tr("Hide Track"));
-	connect(hideAct, &QAction::triggered, this, [this, hidden]() { setTrackHidden(!hidden); });
+	connect(hideAct, &QAction::triggered, this, [this, hidden]() { emit hideRequested(m_uuid, !hidden); });
 
 	QAction *unhideAllAct = menu.addAction(tr("Unhide All Tracks"));
 	connect(unhideAllAct, &QAction::triggered, this, &ConsoleChannelStrip::unhideAllRequested);
