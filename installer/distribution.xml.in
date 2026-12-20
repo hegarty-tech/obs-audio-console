@@ -2,7 +2,7 @@
 <installer-gui-script minSpecVersion="2">
   <title>OBS Audio Console &amp; Audio Unit Suite</title>
   <organization>tech.hegarty</organization>
-  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="true"/>
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
   <background file="bg-light.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
   <background-darkAqua file="bg-dark.png" mime-type="image/png" alignment="bottomleft" scaling="none"/>
