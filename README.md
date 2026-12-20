@@ -74,7 +74,7 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 ### Connecting a MIDI Controller
 1. Plug in your USB MIDI controller (hot-plugging is supported—no need to restart OBS).
 2. *(Optional)* Click the **gear icon** in the top-right corner to pick a specific **MIDI Device** and **MIDI Channel** (defaults to all devices and all channels).
-3. **Right-click** any fader, pan knob, **M / S / MON** button, **Main Out** control, or **insert slot** and choose **MIDI Learn…**.
+3. **Right-click** any fader, pan knob, **M / S / MON** button, **Main Out** or **Bus Track Mute** button, or **insert slot** and choose **MIDI Learn…**.
 4. Move the fader/knob or press the button on your MIDI controller to link it.
 
 Supports standard MIDI CC (faders, knobs, buttons), 14-bit Pitch Bend (high-resolution DAW faders), and Note On (pads/buttons). Right-click any mapped control to clear its binding, or use **Clear All** in the gear menu.

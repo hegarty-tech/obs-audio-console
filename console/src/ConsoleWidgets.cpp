@@ -1802,6 +1802,42 @@ ConsoleBusStrip::ConsoleBusStrip(int trackIdx, QWidget *parent)
 	m_muteBtn->setToolTip(tr("Mute Track %1 bus (does not affect Track 1 / Main)").arg(m_trackIdx + 1));
 	connect(m_muteBtn, &QAbstractButton::clicked, this,
 		[this](bool checked) { emit busMuteToggled(m_trackIdx, checked); });
+
+	// Right-click MIDI Learn on Bus Mute button
+	const QString busMidiId = QStringLiteral("__console_bus_track_%1__").arg(m_trackIdx + 1);
+	m_muteBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(m_muteBtn, &QWidget::customContextMenuRequested, this, [this, busMidiId](const QPoint &pos) {
+		auto *midi = ConsoleMidiManager::instance();
+		QMenu menu(m_muteBtn);
+		if (midi->isLearningTarget(busMidiId, ConsoleMidiTarget::Mute)) {
+			QAction *cancelAct = menu.addAction(tr("Cancel MIDI Learn"));
+			connect(cancelAct, &QAction::triggered, midi, &ConsoleMidiManager::cancelLearn);
+		} else {
+			QAction *learnAct = menu.addAction(tr("MIDI Learn Track %1 Mute…").arg(m_trackIdx + 1));
+			connect(learnAct, &QAction::triggered, m_muteBtn,
+				[midi, busMidiId]() { midi->startLearn(busMidiId, ConsoleMidiTarget::Mute); });
+		}
+		if (auto binding = midi->bindingFor(busMidiId, ConsoleMidiTarget::Mute)) {
+			QAction *clearAct = menu.addAction(tr("Clear MIDI (%1)").arg(binding->displayLabel()));
+			connect(clearAct, &QAction::triggered, m_muteBtn,
+				[midi, busMidiId]() { midi->clearBinding(busMidiId, ConsoleMidiTarget::Mute); });
+		}
+		menu.exec(m_muteBtn->mapToGlobal(pos));
+	});
+
+	auto *midi = ConsoleMidiManager::instance();
+	connect(midi, &ConsoleMidiManager::learnStateChanged, this,
+		[this, midi, busMidiId](bool, QString, ConsoleMidiTarget) {
+			if (m_muteBtn)
+				m_muteBtn->setMidiLearning(midi->isLearningTarget(busMidiId, ConsoleMidiTarget::Mute));
+		});
+	connect(midi, &ConsoleMidiManager::controlMappedValue, this,
+		[this, busMidiId](QString srcId, ConsoleMidiTarget target, float, bool) {
+			if (srcId != busMidiId || target != ConsoleMidiTarget::Mute)
+				return;
+			emit busMuteToggled(m_trackIdx, !m_busMuted);
+		});
+
 	btnLay->addWidget(m_muteBtn);
 	root->addWidget(btnWrap);
 
