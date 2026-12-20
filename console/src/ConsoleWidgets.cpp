@@ -12,6 +12,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLinearGradient>
 #include <QMenu>
@@ -19,7 +20,9 @@
 #include <QMutexLocker>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QScreen>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -1235,10 +1238,13 @@ ConsoleMainStrip::ConsoleMainStrip(QWidget *parent) : QFrame(parent)
 
 	// Scribble strip
 	m_scribble = new ConsoleScribbleStrip(this);
-	m_scribble->setTitle(QStringLiteral("Main Out"));
+	m_scribble->setTitle(ConsoleConfig::instance().busTrackName(0));
 	m_scribble->setSubtitle(QStringLiteral("Master Bus"));
 	m_scribble->setColorIndex(5); // Gold
 	m_scribble->setColorClickable(false);
+	m_scribble->installEventFilter(this);
+	if (m_trackBadgeLabel)
+		m_trackBadgeLabel->installEventFilter(this);
 	root->addWidget(m_scribble);
 
 	// Tap OBS Track 1 audio output for live master metering
@@ -1373,6 +1379,24 @@ void ConsoleMainStrip::setMasterBalance(float bal, bool applyAudio)
 	}
 }
 
+void ConsoleMainStrip::refreshTrackInfo()
+{
+	if (m_scribble)
+		m_scribble->setTitle(ConsoleConfig::instance().busTrackName(0));
+}
+
+bool ConsoleMainStrip::eventFilter(QObject *watched, QEvent *event)
+{
+	if (event->type() == QEvent::ToolTip && (watched == m_scribble || watched == m_trackBadgeLabel)) {
+		auto *he = static_cast<QHelpEvent *>(event);
+		QToolTip::showText(he->globalPos(),
+				   ConsoleConfig::instance().obsTrackTooltipHtml(0, m_muteBtn && m_muteBtn->isChecked()),
+				   qobject_cast<QWidget *>(watched));
+		return true;
+	}
+	return QFrame::eventFilter(watched, event);
+}
+
 void ConsoleMainStrip::paintEvent(QPaintEvent *)
 {
 	QPainter p(this);
@@ -1385,6 +1409,697 @@ void ConsoleMainStrip::paintEvent(QPaintEvent *)
 	bg.setColorAt(1.0, QColor("#181b21"));
 
 	p.setPen(QPen(QColor("#3a4252"), 1.0));
+	p.setBrush(bg);
+	p.drawRoundedRect(r, 5.0, 5.0);
+}
+
+/* ============================================================================
+ * ConsoleBusAssignBar (SEND button + color-mapped 6-track popup)
+ * ========================================================================== */
+
+namespace {
+
+QColor busTrackDisplayColor(int trackIdx)
+{
+	if (trackIdx == 0)
+		return consoleScribbleColor(5); // Gold for Track 1 (Main Out)
+	return ConsoleConfig::instance().busTrackColor(trackIdx);
+}
+
+QString busTrackDisplayName(int trackIdx)
+{
+	return ConsoleConfig::instance().busTrackName(trackIdx);
+}
+
+class ConsoleSendTrackRow : public QAbstractButton {
+public:
+	ConsoleSendTrackRow(int trackIdx, bool on, QWidget *parent = nullptr)
+		: QAbstractButton(parent),
+		  m_trackIdx(trackIdx),
+		  m_color(busTrackDisplayColor(trackIdx)),
+		  m_name(busTrackDisplayName(trackIdx))
+	{
+		setCheckable(true);
+		setChecked(on);
+		setCursor(Qt::PointingHandCursor);
+		setAttribute(Qt::WA_Hover);
+		setFixedHeight(32);
+		setToolTip(ConsoleConfig::instance().obsTrackTooltipHtml(trackIdx));
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing, true);
+
+		const bool on = isChecked();
+		const bool hov = underMouse();
+		const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+
+		if (on) {
+			QColor fill = m_color;
+			fill.setAlpha(hov ? 44 : 28);
+			QColor border = m_color;
+			border.setAlpha(hov ? 190 : 140);
+			p.setBrush(fill);
+			p.setPen(QPen(border, 1.0));
+		} else {
+			p.setBrush(hov ? QColor("#1a1f28") : QColor("#12151a"));
+			p.setPen(QPen(hov ? QColor("#363e4e") : QColor("#262c36"), 1.0));
+		}
+		p.drawRoundedRect(r, 5.0, 5.0);
+
+		// Left colored swatch bar
+		QColor swatch = m_color;
+		if (!on)
+			swatch.setAlpha(130);
+		p.setPen(Qt::NoPen);
+		p.setBrush(swatch);
+		p.drawRoundedRect(QRectF(r.left() + 7.0, r.top() + 7.0, 4.0, r.height() - 14.0), 2.0, 2.0);
+
+		// Track number badge (1-6)
+		const QRectF numR(r.left() + 18.0, r.center().y() - 9.0, 18.0, 18.0);
+		if (on) {
+			QColor nb = m_color;
+			nb.setAlpha(55);
+			p.setBrush(nb);
+			p.setPen(QPen(m_color, 1.0));
+		} else {
+			p.setBrush(QColor("#1b2029"));
+			p.setPen(QPen(QColor("#2d3442"), 1.0));
+		}
+		p.drawRoundedRect(numR, 4.0, 4.0);
+		p.setFont(monoFont(8.5, QFont::Bold));
+		p.setPen(on ? QColor("#ffffff") : QColor("#7b8494"));
+		p.drawText(numR, Qt::AlignCenter, QString::number(m_trackIdx + 1));
+
+		// Track name
+		const QRectF nameR(numR.right() + 8.0, r.top(), r.width() - (numR.right() + 8.0) - 42.0, r.height());
+		p.setFont(uiFont(10.0, QFont::DemiBold));
+		p.setPen(on ? QColor("#edf1f7") : QColor("#8a93a3"));
+		const QString elided = p.fontMetrics().elidedText(m_name, Qt::ElideRight, static_cast<int>(nameR.width()));
+		p.drawText(nameR, Qt::AlignVCenter | Qt::AlignLeft, elided);
+
+		// ON / OFF pill
+		const QRectF stR(r.right() - 36.0, r.center().y() - 8.5, 29.0, 17.0);
+		p.setPen(Qt::NoPen);
+		if (on) {
+			QColor sb = m_color;
+			sb.setAlpha(52);
+			p.setBrush(sb);
+		} else {
+			p.setBrush(QColor("#1a1e26"));
+		}
+		p.drawRoundedRect(stR, 3.0, 3.0);
+		p.setFont(monoFont(7.5, QFont::Bold));
+		p.setPen(on ? m_color.lighter(120) : QColor("#6b7385"));
+		p.drawText(stR, Qt::AlignCenter, on ? QStringLiteral("ON") : QStringLiteral("OFF"));
+	}
+
+private:
+	int m_trackIdx;
+	QColor m_color;
+	QString m_name;
+};
+
+class ConsoleSendPopup : public QFrame {
+public:
+	ConsoleSendPopup(const QString &sourceName, uint32_t mixers, std::function<void(int, bool)> onToggle,
+			 std::function<void()> onClosed, QWidget *parent = nullptr)
+		: QFrame(parent, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint),
+		  m_onClosed(std::move(onClosed))
+	{
+		setAttribute(Qt::WA_TranslucentBackground);
+		setAttribute(Qt::WA_DeleteOnClose);
+		setFixedWidth(216);
+
+		auto *root = new QVBoxLayout(this);
+		root->setContentsMargins(10, 10, 10, 10);
+		root->setSpacing(5);
+
+		auto *hdrRow = new QHBoxLayout();
+		hdrRow->setContentsMargins(2, 0, 2, 4);
+		auto *lbl = new QLabel(QStringLiteral("SENDS"), this);
+		lbl->setFont(uiFont(8.0, QFont::Bold));
+		lbl->setStyleSheet("color: #8c95a6; background: transparent;");
+		auto *srcLbl = new QLabel(sourceName.isEmpty() ? QStringLiteral("Source") : sourceName, this);
+		srcLbl->setFont(uiFont(9.5, QFont::DemiBold));
+		srcLbl->setStyleSheet("color: #edf0f5; background: transparent;");
+		srcLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		hdrRow->addWidget(lbl);
+		hdrRow->addWidget(srcLbl, 1);
+		root->addLayout(hdrRow);
+
+		auto *sep = new QFrame(this);
+		sep->setFixedHeight(1);
+		sep->setStyleSheet("background: #2a2f3a;");
+		root->addWidget(sep);
+
+		for (int i = 0; i < MAX_AUDIO_MIXES; ++i) {
+			const bool on = (mixers & (1u << i)) != 0;
+			auto *row = new ConsoleSendTrackRow(i, on, this);
+			connect(row, &QAbstractButton::toggled, this, [onToggle, i](bool checked) {
+				if (onToggle)
+					onToggle(i, checked);
+			});
+			root->addWidget(row);
+		}
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		p.setRenderHint(QPainter::Antialiasing, true);
+		QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+		p.setPen(QPen(QColor("#353c4a"), 1.0));
+		p.setBrush(QColor("#1b1f26"));
+		p.drawRoundedRect(r, 8.0, 8.0);
+	}
+
+	void closeEvent(QCloseEvent *event) override
+	{
+		if (m_onClosed)
+			m_onClosed();
+		QFrame::closeEvent(event);
+	}
+
+private:
+	std::function<void()> m_onClosed;
+};
+
+} // namespace
+
+ConsoleBusAssignBar::ConsoleBusAssignBar(QWidget *parent) : QWidget(parent)
+{
+	setFixedHeight(26);
+	setCursor(Qt::PointingHandCursor);
+	setToolTip(tr("Send to OBS Audio Tracks (1–6) — Click to choose bus routing"));
+}
+
+void ConsoleBusAssignBar::setMixers(uint32_t mask)
+{
+	const uint32_t clamped = mask & ((1u << MAX_AUDIO_MIXES) - 1u);
+	if (m_mixers != clamped) {
+		m_mixers = clamped;
+		update();
+	}
+}
+
+void ConsoleBusAssignBar::setSourceName(const QString &name)
+{
+	m_sourceName = name;
+}
+
+void ConsoleBusAssignBar::setAccentColor(const QColor &color)
+{
+	m_accent = color;
+	update();
+}
+
+void ConsoleBusAssignBar::paintEvent(QPaintEvent *)
+{
+	QPainter p(this);
+	p.setRenderHint(QPainter::Antialiasing, true);
+
+	const bool enabled = isEnabled();
+	const bool active = enabled && (m_hovered || m_popupOpen);
+	const QRectF r = QRectF(5.0, 1.0, width() - 10.0, height() - 2.0);
+
+	QLinearGradient bg(r.topLeft(), r.bottomLeft());
+	if (active) {
+		bg.setColorAt(0.0, QColor("#2c3240"));
+		bg.setColorAt(1.0, QColor("#202530"));
+	} else {
+		bg.setColorAt(0.0, QColor("#252a34"));
+		bg.setColorAt(1.0, QColor("#1b1f27"));
+	}
+	p.setBrush(bg);
+	p.setPen(QPen(active ? m_accent : QColor("#363e4d"), 1.0));
+	p.drawRoundedRect(r, 4.0, 4.0);
+
+	// Top label: SEND ▾
+	p.setFont(uiFont(7.5, QFont::Bold));
+	p.setPen(enabled ? QColor("#d6dde8") : QColor("#5d6574"));
+	p.drawText(QRectF(r.left(), r.top() + 1.5, r.width(), 12.0), Qt::AlignCenter, QStringLiteral("SEND ▾"));
+
+	// Bottom row: 6 color-mapped indicator dashes
+	const qreal dotGap = 3.0;
+	const qreal dotW = std::min(7.5, (r.width() - 10.0 - dotGap * (MAX_AUDIO_MIXES - 1)) / MAX_AUDIO_MIXES);
+	const qreal dotH = 3.2;
+	const qreal totalW = dotW * MAX_AUDIO_MIXES + dotGap * (MAX_AUDIO_MIXES - 1);
+	const qreal startX = r.center().x() - totalW * 0.5;
+	const qreal dotY = r.bottom() - 5.5;
+
+	p.setPen(Qt::NoPen);
+	for (int i = 0; i < MAX_AUDIO_MIXES; ++i) {
+		const bool on = enabled && ((m_mixers & (1u << i)) != 0);
+		p.setBrush(on ? busTrackDisplayColor(i) : QColor("#2b313e"));
+		p.drawRoundedRect(QRectF(startX + i * (dotW + dotGap), dotY, dotW, dotH), 1.4, 1.4);
+	}
+}
+
+void ConsoleBusAssignBar::mousePressEvent(QMouseEvent *event)
+{
+	if (!isEnabled() || event->button() != Qt::LeftButton) {
+		QWidget::mousePressEvent(event);
+		return;
+	}
+	openPopup();
+	event->accept();
+}
+
+void ConsoleBusAssignBar::enterEvent(QEnterEvent *event)
+{
+	m_hovered = true;
+	update();
+	QWidget::enterEvent(event);
+}
+
+void ConsoleBusAssignBar::leaveEvent(QEvent *event)
+{
+	m_hovered = false;
+	update();
+	QWidget::leaveEvent(event);
+}
+
+void ConsoleBusAssignBar::openPopup()
+{
+	m_popupOpen = true;
+	update();
+
+	QPointer<ConsoleBusAssignBar> guard(this);
+	auto *popup = new ConsoleSendPopup(
+		m_sourceName, m_mixers,
+		[guard](int idx, bool enabled) {
+			if (!guard)
+				return;
+			const uint32_t bit = 1u << idx;
+			guard->m_mixers = enabled ? (guard->m_mixers | bit) : (guard->m_mixers & ~bit);
+			guard->update();
+			emit guard->trackToggled(idx, enabled);
+		},
+		[guard]() {
+			if (guard) {
+				guard->m_popupOpen = false;
+				guard->update();
+			}
+		},
+		this);
+
+	popup->adjustSize();
+	// Prefer opening upward so the popup stays clear of the macOS Dock when the console is docked at the bottom
+	QPoint pos = mapToGlobal(QPoint(0, 0));
+	pos.setY(pos.y() - popup->height() - 4);
+	if (QScreen *scr = QGuiApplication::screenAt(mapToGlobal(rect().center()))) {
+		const QRect avail = scr->availableGeometry();
+		if (pos.y() < avail.top())
+			pos.setY(mapToGlobal(QPoint(0, height() + 4)).y());
+		if (pos.x() + popup->width() > avail.right())
+			pos.setX(avail.right() - popup->width() - 4);
+		if (pos.x() < avail.left())
+			pos.setX(avail.left() + 4);
+	}
+	popup->move(pos);
+	popup->show();
+}
+
+/* ============================================================================
+ * ConsoleBusStrip (Pure Bus Strip for OBS Tracks 2-6)
+ * ========================================================================== */
+
+ConsoleBusStrip::ConsoleBusStrip(int trackIdx, QWidget *parent)
+	: QFrame(parent),
+	  m_trackIdx(std::clamp(trackIdx, 1, MAX_AUDIO_MIXES - 1))
+{
+	setFrameShape(QFrame::NoFrame);
+	setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+	setFixedWidth(64);
+	setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(this, &QWidget::customContextMenuRequested, this,
+		[this](const QPoint &pos) { showContextMenu(mapToGlobal(pos)); });
+
+	m_busColor = ConsoleConfig::instance().busTrackColor(m_trackIdx);
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(1, 1, 1, 1);
+	root->setSpacing(0);
+
+	// 1. Header (BUS + TRK N badge + N SRC routing button)
+	auto *hdr = new QWidget(this);
+	hdr->setStyleSheet("background: transparent; border-bottom: 1px solid #121418;");
+	auto *hdrLay = new QVBoxLayout(hdr);
+	hdrLay->setContentsMargins(4, 5, 4, 5);
+	hdrLay->setSpacing(3);
+
+	m_busHeaderLabel = new QLabel(QStringLiteral("BUS"), hdr);
+	m_busHeaderLabel->setAlignment(Qt::AlignCenter);
+	m_busHeaderLabel->setFont(uiFont(7.5, QFont::Bold));
+	m_busHeaderLabel->setStyleSheet("color: #6b7385; background: transparent; border: none;");
+	hdrLay->addWidget(m_busHeaderLabel);
+
+	m_trackBadgeLabel = new QLabel(QStringLiteral("TRK %1").arg(m_trackIdx + 1), hdr);
+	m_trackBadgeLabel->setAlignment(Qt::AlignCenter);
+	m_trackBadgeLabel->setFont(monoFont(7.5, QFont::Bold));
+	m_trackBadgeLabel->setFixedHeight(20);
+	updateBadgeStyle();
+	hdrLay->addWidget(m_trackBadgeLabel);
+
+	auto *routingBtn = new QPushButton(QStringLiteral("0 SRC ▾"), hdr);
+	routingBtn->setCursor(Qt::PointingHandCursor);
+	routingBtn->setFixedHeight(20);
+	routingBtn->setFont(monoFont(7.0, QFont::Bold));
+	routingBtn->setToolTip(tr("Click to assign OBS audio sources to Track %1").arg(m_trackIdx + 1));
+	routingBtn->setStyleSheet(
+		"QPushButton { color: #b8c2d2; background: #15181f; border: 1px solid #2b313e; border-radius: 3px; "
+		"padding: 0 2px; }"
+		"QPushButton:hover { color: #f1f5f9; background: #1e232d; border-color: #465066; }");
+	connect(routingBtn, &QPushButton::clicked, this, &ConsoleBusStrip::showRoutingPopup);
+	m_routingBtn = routingBtn;
+	hdrLay->addWidget(m_routingBtn);
+
+	root->addWidget(hdr);
+
+	// 2. Live Stereo Meter Bay (centered, tall)
+	auto *bay = new QWidget(this);
+	bay->setStyleSheet("background: #13151a; border-top: 1px solid #121418; border-bottom: 1px solid #121418;");
+	auto *bayLay = new QHBoxLayout(bay);
+	bayLay->setContentsMargins(6, 8, 6, 6);
+	bayLay->setSpacing(0);
+
+	m_meter = new ConsoleMeter(nullptr, bay);
+	bayLay->addWidget(m_meter, 0, Qt::AlignHCenter);
+	root->addWidget(bay, 1);
+
+	// 3. Mute Bus button
+	auto *btnWrap = new QWidget(this);
+	auto *btnLay = new QHBoxLayout(btnWrap);
+	btnLay->setContentsMargins(5, 6, 5, 4);
+	btnLay->setSpacing(0);
+
+	m_muteBtn = new ConsoleButton(QStringLiteral("MUTE"), ConsoleButton::Role::Mute, btnWrap);
+	m_muteBtn->setToolTip(tr("Mute Track %1 bus (does not affect Track 1 / Main)").arg(m_trackIdx + 1));
+	connect(m_muteBtn, &QAbstractButton::clicked, this,
+		[this](bool checked) { emit busMuteToggled(m_trackIdx, checked); });
+	btnLay->addWidget(m_muteBtn);
+	root->addWidget(btnWrap);
+
+	// 4. Live peak dB readout
+	auto *dbWrap = new QWidget(this);
+	auto *dbLay = new QHBoxLayout(dbWrap);
+	dbLay->setContentsMargins(4, 2, 4, 5);
+	m_dbLabel = new QLabel(QStringLiteral("-∞"), dbWrap);
+	m_dbLabel->setAlignment(Qt::AlignCenter);
+	m_dbLabel->setFont(monoFont(8.0));
+	m_dbLabel->setStyleSheet(
+		"color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 2px;");
+	dbLay->addWidget(m_dbLabel);
+	root->addWidget(dbWrap);
+
+	// 5. Scribble strip
+	m_scribble = new ConsoleScribbleStrip(this);
+	m_scribble->setTitle(ConsoleConfig::instance().busTrackName(m_trackIdx));
+	m_scribble->setSubtitle(QStringLiteral("Track %1").arg(m_trackIdx + 1));
+	m_scribble->setColor(m_busColor);
+	m_scribble->setColorClickable(true);
+	connect(m_scribble, &ConsoleScribbleStrip::colorChanged, this, [this](const QColor &c) {
+		m_busColor = c;
+		ConsoleConfig::instance().setBusTrackColor(m_trackIdx, c);
+		updateBadgeStyle();
+		emit appearanceChanged();
+	});
+	connect(m_scribble, &ConsoleScribbleStrip::contextMenuRequested, this, &ConsoleBusStrip::showContextMenu);
+	m_scribble->installEventFilter(this);
+	if (m_trackBadgeLabel)
+		m_trackBadgeLabel->installEventFilter(this);
+	root->addWidget(m_scribble);
+
+	connect(&m_pollTimer, &QTimer::timeout, this, [this]() {
+		float l = m_tapPeakL.exchange(kMinDb, std::memory_order_relaxed);
+		float r = m_tapPeakR.exchange(kMinDb, std::memory_order_relaxed);
+		if (l > kMinDb || r > kMinDb) {
+			m_meter->setManualPeakDb(l, r);
+			float pk = std::max(l, r);
+			if (m_dbLabel)
+				m_dbLabel->setText(QString::number(pk, 'f', 1));
+		} else if (m_dbLabel && m_meter->currentPeakDb() <= kMinDb + 0.5f) {
+			m_dbLabel->setText(QStringLiteral("-∞"));
+		}
+	});
+}
+
+ConsoleBusStrip::~ConsoleBusStrip()
+{
+	disconnectTap();
+}
+
+void ConsoleBusStrip::connectTap()
+{
+	if (m_connected)
+		return;
+	audio_t *audio = obs_get_audio();
+	if (audio) {
+		m_connected = audio_output_connect(audio, static_cast<size_t>(m_trackIdx), nullptr,
+						   &ConsoleBusStrip::audioTapCallback, this);
+	}
+	if (!m_pollTimer.isActive())
+		m_pollTimer.start(33);
+}
+
+void ConsoleBusStrip::disconnectTap()
+{
+	m_pollTimer.stop();
+	if (m_connected) {
+		audio_t *audio = obs_get_audio();
+		if (audio) {
+			audio_output_disconnect(audio, static_cast<size_t>(m_trackIdx),
+						&ConsoleBusStrip::audioTapCallback, this);
+		}
+		m_connected = false;
+	}
+}
+
+void ConsoleBusStrip::setActive(bool active)
+{
+	m_active = active;
+	setVisible(active);
+	if (active) {
+		connectTap();
+		refreshSourceCount();
+	} else {
+		disconnectTap();
+	}
+}
+
+void ConsoleBusStrip::audioTapCallback(void *param, size_t, struct audio_data *data)
+{
+	auto *self = static_cast<ConsoleBusStrip *>(param);
+	if (!data || data->frames == 0)
+		return;
+
+	auto channelPeakDb = [&](const uint8_t *plane) -> float {
+		if (!plane)
+			return kMinDb;
+		const auto *samples = reinterpret_cast<const float *>(plane);
+		float peak = 0.0f;
+		for (uint32_t i = 0; i < data->frames; ++i) {
+			float v = std::abs(samples[i]);
+			if (v > peak)
+				peak = v;
+		}
+		if (peak <= 1e-6f)
+			return kMinDb;
+		return std::max(kMinDb, 20.0f * std::log10(peak));
+	};
+
+	float dbL = channelPeakDb(data->data[0]);
+	float dbR = data->data[1] ? channelPeakDb(data->data[1]) : dbL;
+
+	float prevL = self->m_tapPeakL.load(std::memory_order_relaxed);
+	while (dbL > prevL && !self->m_tapPeakL.compare_exchange_weak(prevL, dbL, std::memory_order_relaxed)) {}
+
+	float prevR = self->m_tapPeakR.load(std::memory_order_relaxed);
+	while (dbR > prevR && !self->m_tapPeakR.compare_exchange_weak(prevR, dbR, std::memory_order_relaxed)) {}
+}
+
+void ConsoleBusStrip::updateBadgeStyle()
+{
+	if (!m_trackBadgeLabel)
+		return;
+	QColor bg = m_busColor;
+	bg.setAlpha(38);
+	QColor border = m_busColor;
+	border.setAlpha(140);
+	m_trackBadgeLabel->setStyleSheet(
+		QStringLiteral("color: %1; background: rgba(%2,%3,%4,38); border: 1px solid rgba(%2,%3,%4,140); "
+			       "border-radius: 3px; padding: 1px 2px;")
+			.arg(m_busColor.lighter(125).name())
+			.arg(m_busColor.red())
+			.arg(m_busColor.green())
+			.arg(m_busColor.blue()));
+}
+
+void ConsoleBusStrip::applyOptions(const ConsoleOptions &opts)
+{
+	const bool compact = (opts.density == ConsoleDensity::Compact);
+	setFixedWidth(compact ? 56 : 64);
+	m_meter->setMeterStyle(opts.meterStyle);
+	update();
+}
+
+void ConsoleBusStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
+{
+	if (m_busHeaderLabel)
+		m_busHeaderLabel->setVisible(!collapsedInserts);
+	if (m_scribble)
+		m_scribble->setUltraShort(ultraShort);
+}
+
+void ConsoleBusStrip::setBusMuted(bool muted)
+{
+	m_busMuted = muted;
+	if (m_muteBtn)
+		m_muteBtn->setChecked(muted);
+	if (m_meter)
+		m_meter->setMuted(muted);
+}
+
+void ConsoleBusStrip::refreshSourceCount()
+{
+	if (m_scribble)
+		m_scribble->setTitle(ConsoleConfig::instance().busTrackName(m_trackIdx));
+	if (!m_routingBtn)
+		return;
+	struct CountCtx {
+		uint32_t bit;
+		int count;
+	} ctx{1u << m_trackIdx, 0};
+
+	obs_enum_sources(
+		[](void *param, obs_source_t *src) {
+			if (!src || (obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO) == 0)
+				return true;
+			auto *c = static_cast<CountCtx *>(param);
+			if (obs_source_get_audio_mixers(src) & c->bit)
+				++c->count;
+			return true;
+		},
+		&ctx);
+
+	m_routingBtn->setText(QStringLiteral("%1 SRC ▾").arg(ctx.count));
+}
+
+void ConsoleBusStrip::showRoutingPopup()
+{
+	QMenu menu(this);
+	QAction *hdr = menu.addAction(tr("Sources routed to Track %1").arg(m_trackIdx + 1));
+	hdr->setEnabled(false);
+	menu.addSeparator();
+
+	struct Entry {
+		QString name;
+		OBSWeakSource weak;
+		bool assigned;
+	};
+	std::vector<Entry> entries;
+	const uint32_t bit = 1u << m_trackIdx;
+
+	obs_enum_sources(
+		[](void *param, obs_source_t *src) {
+			if (!src || (obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO) == 0)
+				return true;
+			auto *vec = static_cast<std::vector<Entry> *>(param);
+			const char *n = obs_source_get_name(src);
+			vec->push_back({QString::fromUtf8(n ? n : ""), OBSGetWeakRef(src), false});
+			return true;
+		},
+		&entries);
+
+	for (auto &e : entries) {
+		if (OBSSource src = OBSGetStrongRef(e.weak))
+			e.assigned = (obs_source_get_audio_mixers(src) & bit) != 0;
+	}
+	std::sort(entries.begin(), entries.end(),
+		  [](const Entry &a, const Entry &b) { return a.name.toLower() < b.name.toLower(); });
+
+	if (entries.empty()) {
+		QAction *none = menu.addAction(tr("No audio sources"));
+		none->setEnabled(false);
+	} else {
+		for (const auto &e : entries) {
+			QAction *act = menu.addAction(e.name);
+			act->setCheckable(true);
+			act->setChecked(e.assigned);
+			connect(act, &QAction::toggled, this, [this, weak = e.weak, bit](bool checked) {
+				if (OBSSource src = OBSGetStrongRef(weak)) {
+					uint32_t m = obs_source_get_audio_mixers(src);
+					m = checked ? (m | bit) : (m & ~bit);
+					obs_source_set_audio_mixers(src, m);
+					refreshSourceCount();
+					emit routingChanged();
+				}
+			});
+		}
+	}
+
+	QPoint pos = m_routingBtn->mapToGlobal(QPoint(0, m_routingBtn->height() + 2));
+	menu.exec(pos);
+}
+
+void ConsoleBusStrip::showContextMenu(const QPoint &globalPos)
+{
+	QMenu menu(this);
+	QAction *renameAct = menu.addAction(tr("Rename Bus…"));
+	connect(renameAct, &QAction::triggered, this, [this]() {
+		bool ok = false;
+		const QString cur = ConsoleConfig::instance().busTrackName(m_trackIdx);
+		QString next = QInputDialog::getText(this, tr("Rename Bus"),
+						     tr("Name for OBS Track %1:").arg(m_trackIdx + 1),
+						     QLineEdit::Normal, cur, &ok)
+				       .trimmed();
+		if (ok) {
+			ConsoleConfig::instance().setBusTrackName(m_trackIdx, next);
+			m_scribble->setTitle(ConsoleConfig::instance().busTrackName(m_trackIdx));
+			emit appearanceChanged();
+		}
+	});
+
+	QAction *colorAct = menu.addAction(tr("Change Bus Color…"));
+	connect(colorAct, &QAction::triggered, m_scribble, &ConsoleScribbleStrip::showColorPicker);
+
+	menu.addSeparator();
+
+	QAction *hideAct = menu.addAction(tr("Hide Track %1 Bus").arg(m_trackIdx + 1));
+	connect(hideAct, &QAction::triggered, this, [this]() { emit hideRequested(m_trackIdx); });
+
+	menu.exec(globalPos);
+}
+
+bool ConsoleBusStrip::eventFilter(QObject *watched, QEvent *event)
+{
+	if (event->type() == QEvent::ToolTip && (watched == m_scribble || watched == m_trackBadgeLabel)) {
+		auto *he = static_cast<QHelpEvent *>(event);
+		QToolTip::showText(he->globalPos(),
+				   ConsoleConfig::instance().obsTrackTooltipHtml(m_trackIdx, m_busMuted),
+				   qobject_cast<QWidget *>(watched));
+		return true;
+	}
+	return QFrame::eventFilter(watched, event);
+}
+
+void ConsoleBusStrip::paintEvent(QPaintEvent *)
+{
+	QPainter p(this);
+	p.setRenderHint(QPainter::Antialiasing, true);
+
+	QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+	QLinearGradient bg(r.topLeft(), r.bottomLeft());
+	bg.setColorAt(0.0, QColor("#22262f"));
+	bg.setColorAt(0.45, QColor("#1b1e25"));
+	bg.setColorAt(1.0, QColor("#16191f"));
+
+	p.setPen(QPen(QColor("#323947"), 1.0));
 	p.setBrush(bg);
 	p.drawRoundedRect(r, 5.0, 5.0);
 }
@@ -1490,6 +2205,20 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	m_amberBtn = new ConsolePopupOptionButton(tr("Amber"), this);
 	m_emeraldBtn = new ConsolePopupOptionButton(tr("Green"), this);
 	addSection(tr("Accent Color"), {m_blueBtn, m_amberBtn, m_emeraldBtn});
+
+	for (int i = 0; i < 5; ++i) {
+		const int trackIdx = i + 1;
+		auto *b = new ConsolePopupOptionButton(QString::number(trackIdx + 1), this);
+		b->setToolTip(tr("Show/Hide OBS Track %1 bus strip").arg(trackIdx + 1));
+		connect(b, &QAbstractButton::clicked, this, [this, trackIdx]() {
+			m_options.visibleBusTracks ^= (1u << trackIdx);
+			updateButtonStates();
+			emit optionsChanged(m_options);
+		});
+		m_busTrackBtns[i] = b;
+	}
+	addSection(tr("Bus Tracks (2–6)"),
+		   {m_busTrackBtns[0], m_busTrackBtns[1], m_busTrackBtns[2], m_busTrackBtns[3], m_busTrackBtns[4]});
 
 	auto bind = [&](QAbstractButton *btn, auto apply) {
 		connect(btn, &QAbstractButton::clicked, this, [this, apply]() {
@@ -1685,6 +2414,12 @@ void ConsoleOptionsPopup::updateButtonStates()
 	m_blueBtn->setChecked(m_options.accent == ConsoleAccent::Blue);
 	m_amberBtn->setChecked(m_options.accent == ConsoleAccent::Amber);
 	m_emeraldBtn->setChecked(m_options.accent == ConsoleAccent::Emerald);
+	for (int i = 0; i < 5; ++i) {
+		if (m_busTrackBtns[i]) {
+			const uint32_t bit = 1u << (i + 1);
+			m_busTrackBtns[i]->setChecked((m_options.visibleBusTracks & bit) != 0);
+		}
+	}
 }
 
 void ConsoleOptionsPopup::paintEvent(QPaintEvent *)

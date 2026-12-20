@@ -23,6 +23,7 @@ struct ConsoleOptions {
 	ConsoleDensity density = ConsoleDensity::Standard;
 	ConsoleMeterStyle meterStyle = ConsoleMeterStyle::SegmentedLED;
 	ConsoleAccent accent = ConsoleAccent::Blue;
+	uint32_t visibleBusTracks = 0; // Bitmask for OBS Tracks 2-6 (bits 1..5)
 };
 
 inline QColor consoleAccentColor(ConsoleAccent accent)

@@ -8,6 +8,7 @@
 #include <QString>
 #include <vector>
 
+class ConsoleBusAssignBar;
 class ConsoleButton;
 class ConsoleFader;
 class ConsoleInserts;
@@ -29,6 +30,7 @@ public:
 	QString sourceName() const { return m_sourceName; }
 
 	void applyOptions(const ConsoleOptions &opts);
+	void refreshBusAppearance();
 	void setHeightMode(bool collapsedInserts, bool ultraShort);
 	void setCategoryText(const QString &category);
 	void setSoloChecked(bool solo);
@@ -47,6 +49,7 @@ signals:
 	void resetOrderRequested();
 	void hideRequested(QString uuid, bool hidden);
 	void unhideAllRequested();
+	void mixersChanged();
 	void sourceDestroyed(QString uuid);
 
 protected:
@@ -94,6 +97,7 @@ private:
 	ConsoleButton *m_muteBtn = nullptr;
 	ConsoleButton *m_soloBtn = nullptr;
 	ConsoleButton *m_monBtn = nullptr;
+	ConsoleBusAssignBar *m_busAssign = nullptr;
 	QLabel *m_dbLabel = nullptr;
 	ConsoleScribbleStrip *m_scribble = nullptr;
 };

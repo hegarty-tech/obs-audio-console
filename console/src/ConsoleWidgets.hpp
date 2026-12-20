@@ -121,6 +121,7 @@ public:
 	void setDecayRate(qreal rate);
 	void setPeakMeterType(enum obs_peak_meter_type type);
 	void setManualPeakDb(float leftDb, float rightDb);
+	float currentPeakDb() const { return std::max(m_currentPeakL, m_currentPeakR); }
 	void resetClip();
 
 	QSize sizeHint() const override { return QSize(24, 180); }
@@ -244,6 +245,7 @@ public:
 	void setHeightMode(bool collapsedInserts, bool ultraShort);
 	void setMasterDeflection(float def, bool applyAudio = true);
 	void setMasterBalance(float bal, bool applyAudio = true);
+	void refreshTrackInfo();
 
 signals:
 	void masterMuteToggled(bool muted);
@@ -252,6 +254,7 @@ signals:
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
 	static void audioTapCallback(void *param, size_t mix_idx, struct audio_data *data);
@@ -267,6 +270,94 @@ private:
 	QWidget *m_insertsSpacer = nullptr;
 
 	bool m_connected = false;
+	std::atomic<float> m_tapPeakL{-60.0f};
+	std::atomic<float> m_tapPeakR{-60.0f};
+	QTimer m_pollTimer;
+};
+
+/* Compact SEND button with 6 color-mapped bus dashes + floating track routing popup. */
+class ConsoleBusAssignBar : public QWidget {
+	Q_OBJECT
+
+public:
+	explicit ConsoleBusAssignBar(QWidget *parent = nullptr);
+
+	void setMixers(uint32_t mask);
+	uint32_t mixers() const { return m_mixers; }
+	void setSourceName(const QString &name);
+	void setAccentColor(const QColor &color);
+
+	QSize sizeHint() const override { return QSize(82, 26); }
+	QSize minimumSizeHint() const override { return QSize(68, 26); }
+
+signals:
+	void trackToggled(int trackIdx, bool enabled);
+
+protected:
+	void paintEvent(QPaintEvent *event) override;
+	void mousePressEvent(QMouseEvent *event) override;
+	void enterEvent(QEnterEvent *event) override;
+	void leaveEvent(QEvent *event) override;
+
+private:
+	void openPopup();
+
+	uint32_t m_mixers = 0x3Fu;
+	QString m_sourceName;
+	QColor m_accent = QColor("#38bdf8");
+	bool m_hovered = false;
+	bool m_popupOpen = false;
+};
+
+/* Pure bus meter strip for OBS Tracks 2-6 (live stereo meter, Mute Bus, source routing popup). */
+class ConsoleBusStrip : public QFrame {
+	Q_OBJECT
+
+public:
+	explicit ConsoleBusStrip(int trackIdx, QWidget *parent = nullptr);
+	~ConsoleBusStrip() override;
+
+	int trackIndex() const { return m_trackIdx; }
+	bool isBusMuted() const { return m_busMuted; }
+
+	void setActive(bool active);
+	void applyOptions(const ConsoleOptions &opts);
+	void setHeightMode(bool collapsedInserts, bool ultraShort);
+	void refreshSourceCount();
+	void setBusMuted(bool muted);
+
+signals:
+	void busMuteToggled(int trackIdx, bool muted);
+	void routingChanged();
+	void appearanceChanged();
+	void hideRequested(int trackIdx);
+
+protected:
+	void paintEvent(QPaintEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+	static void audioTapCallback(void *param, size_t mix_idx, struct audio_data *data);
+	void connectTap();
+	void disconnectTap();
+	void showRoutingPopup();
+	void showContextMenu(const QPoint &globalPos);
+	void updateBadgeStyle();
+
+	int m_trackIdx = 1; // 1..5 -> OBS Track 2..6
+	bool m_active = false;
+	bool m_busMuted = false;
+	bool m_connected = false;
+	QColor m_busColor = QColor("#06b6d4");
+
+	QLabel *m_busHeaderLabel = nullptr;
+	QLabel *m_trackBadgeLabel = nullptr;
+	QAbstractButton *m_routingBtn = nullptr;
+	ConsoleMeter *m_meter = nullptr;
+	ConsoleButton *m_muteBtn = nullptr;
+	QLabel *m_dbLabel = nullptr;
+	ConsoleScribbleStrip *m_scribble = nullptr;
+
 	std::atomic<float> m_tapPeakL{-60.0f};
 	std::atomic<float> m_tapPeakR{-60.0f};
 	QTimer m_pollTimer;
@@ -326,6 +417,7 @@ private:
 	QAbstractButton *m_blueBtn = nullptr;
 	QAbstractButton *m_amberBtn = nullptr;
 	QAbstractButton *m_emeraldBtn = nullptr;
+	std::array<QAbstractButton *, 5> m_busTrackBtns = {};
 	class QComboBox *m_midiDeviceCombo = nullptr;
 	class QComboBox *m_midiChannelCombo = nullptr;
 	QLabel *m_midiStatusLabel = nullptr;

@@ -10,10 +10,12 @@
 #include <QString>
 #include <QTimer>
 
+#include <array>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+class ConsoleBusStrip;
 class ConsoleChannelStrip;
 class ConsoleGearButton;
 class ConsoleMainStrip;
@@ -61,6 +63,8 @@ private:
 
 	void handleSoloToggled(QString uuid, bool solo);
 	void handleMasterMuteToggled(bool muted);
+	void handleBusMuteToggled(int trackIdx, bool muted);
+	void refreshBusStrips();
 	void handleVcaGainChanged(float vcaMul);
 	void handleVcaBalanceChanged(float vcaBal);
 
@@ -86,6 +90,8 @@ private:
 	QWidget *m_stripHost = nullptr;
 	QHBoxLayout *m_stripLayout = nullptr;
 	ConsoleMainStrip *m_mainStrip = nullptr;
+	std::array<ConsoleBusStrip *, 5> m_busStrips = {};
+	std::array<std::vector<QString>, 5> m_busMutedSources;
 	ConsoleGearButton *m_gearBtn = nullptr;
 	ConsoleOptionsPopup *m_optionsPopup = nullptr;
 

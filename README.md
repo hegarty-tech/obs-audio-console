@@ -44,7 +44,16 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 - **Pan:** Drag the **PAN** knob vertically to balance Left/Right. Hold **Shift** for fine control, or **double-click** to return to Center (`C`).
 - **Mute / Solo / Monitor:** Click **M** to mute, **S** to solo one or more tracks, and **MON** to toggle audio monitoring.
 - **Peak / Clip Reset:** Click the numeric peak readout at the top of any meter to clear `CLIP` and reset the peak hold.
-- **Main Out:** The pinned strip on the right meters your main mix (Track 1) and acts as a VCA master—pulling the Main fader scales all active tracks together, and **MUTE ALL** silences the whole mix at once.
+- **Main Out:** The pinned strip on the far right meters your main mix (Track 1) and acts as a VCA master—pulling the Main fader scales all active tracks together, and **MUTE ALL** silences the whole mix at once.
+
+### Multi-Track Bus Strips & Sends (OBS Tracks 1–6)
+- **Per-Channel `SEND ▾` Button:** Click **`SEND ▾`** on any channel strip to open a color-mapped popup for OBS Audio Tracks 1–6 and toggle which mixes that source feeds (Stream, Twitch VOD, or multi-track recording stems). The six mini colored dashes on the button show active sends at a glance.
+- **Bus Strips (Tracks 2–6):** Open the **gear icon → Bus Tracks (2–6)** to add dedicated meter strips for any of OBS Tracks 2–6 to the left of **Main Out** (`Track 6 … Track 2 | Main Out`). Each bus strip includes:
+  - Live stereo metering and peak dB readout for that OBS track
+  - Independent **MUTE** button (mutes that bus without affecting Track 1 / Main)
+  - Clickable **`N SRC ▾`** menu to assign or remove audio sources on that track
+  - Custom name and color (synced with **OBS Settings → Output → Audio** track names)
+- **Live Track Info on Hover:** Hover over any bus track's name or badge (on **Main Out**, **Tracks 2–6**, or inside the **`SEND ▾`** popup) to see its OBS Output assignments (**Stream / VOD / Recording**), bitrate, sample rate, channel layout, and routed sources.
 
 ### Audio Units & Insert Slots
 - **Add Effects:** Click **`+`** in any track's **INSERTS** section (or open **Filters** on the source) and choose **Audio Unit 2/3.x Plug-in** (or any VST3, VST, or built-in OBS filter).
@@ -75,6 +84,7 @@ Click the **gear icon** in the top-right corner to adjust:
 - **Strip Width:** Standard or Compact
 - **Meter Style:** Segmented LED or Smooth
 - **Accent Color:** Blue, Amber, or Green
+- **Bus Tracks (2–6):** Show or hide individual OBS Tracks 2–6 next to Main Out
 
 ---
 

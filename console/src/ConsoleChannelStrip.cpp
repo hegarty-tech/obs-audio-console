@@ -117,6 +117,24 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	btnLay->addWidget(m_monBtn);
 	root->addWidget(btnWrap);
 
+	// 4b. OBS Audio Track (1-6) SEND button + popup
+	m_busAssign = new ConsoleBusAssignBar(this);
+	m_busAssign->setSourceName(m_sourceName);
+	m_busAssign->setAccentColor(consoleAccentColor(m_options.accent));
+	connect(m_busAssign, &ConsoleBusAssignBar::trackToggled, this, [this](int trackIdx, bool enabled) {
+		if (m_trackDisabled)
+			return;
+		if (OBSSource src = OBSGetStrongRef(m_weakSource)) {
+			const uint32_t bit = 1u << trackIdx;
+			uint32_t m = obs_source_get_audio_mixers(src);
+			m = enabled ? (m | bit) : (m & ~bit);
+			obs_source_set_audio_mixers(src, m);
+			syncFromSource();
+			emit mixersChanged();
+		}
+	});
+	root->addWidget(m_busAssign);
+
 	// 5. Tabular dB readout
 	auto *dbWrap = new QWidget(this);
 	auto *dbLay = new QHBoxLayout(dbWrap);
@@ -284,7 +302,13 @@ void ConsoleChannelStrip::obsMonitoringChanged(void *data, calldata_t *)
 void ConsoleChannelStrip::obsMixersChanged(void *data, calldata_t *)
 {
 	auto *self = static_cast<ConsoleChannelStrip *>(data);
-	QMetaObject::invokeMethod(self, [self]() { self->syncFromSource(); }, Qt::QueuedConnection);
+	QMetaObject::invokeMethod(
+		self,
+		[self]() {
+			self->syncFromSource();
+			emit self->mixersChanged();
+		},
+		Qt::QueuedConnection);
 }
 
 void ConsoleChannelStrip::obsRenamed(void *data, calldata_t *params)
@@ -296,6 +320,8 @@ void ConsoleChannelStrip::obsRenamed(void *data, calldata_t *params)
 		[self, newName]() {
 			self->m_sourceName = newName;
 			self->m_scribble->setTitle(newName);
+			if (self->m_busAssign)
+				self->m_busAssign->setSourceName(newName);
 		},
 		Qt::QueuedConnection);
 }
@@ -328,6 +354,10 @@ void ConsoleChannelStrip::syncFromSource()
 	m_soloBtn->setEnabled(!m_trackDisabled);
 	m_monBtn->setEnabled(!m_trackDisabled);
 	m_inserts->setEnabled(!m_trackDisabled);
+	if (m_busAssign) {
+		m_busAssign->setMixers(mixers);
+		m_busAssign->setEnabled(!m_trackDisabled);
+	}
 
 	m_scribble->setSubtitle(m_trackDisabled ? QStringLiteral("DISABLED") : m_categoryText);
 	m_scribble->setColor(m_trackDisabled ? QColor("#4b5362") : m_activeScribbleColor);
@@ -397,13 +427,23 @@ void ConsoleChannelStrip::applyOptions(const ConsoleOptions &opts)
 	m_fader->setCompact(compact);
 	m_meter->setMeterStyle(opts.meterStyle);
 	m_monBtn->setAccentColor(acc);
+	if (m_busAssign)
+		m_busAssign->setAccentColor(acc);
 	update();
+}
+
+void ConsoleChannelStrip::refreshBusAppearance()
+{
+	if (m_busAssign)
+		m_busAssign->update();
 }
 
 void ConsoleChannelStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
 {
 	m_insertsHeader->setVisible(!collapsedInserts);
 	m_inserts->setCollapsedMode(collapsedInserts);
+	if (m_busAssign)
+		m_busAssign->setVisible(!ultraShort);
 	m_scribble->setUltraShort(ultraShort);
 }
 

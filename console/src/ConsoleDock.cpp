@@ -66,6 +66,33 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 	connect(m_mainStrip, &ConsoleMainStrip::vcaGainChanged, this, &ConsoleDock::handleVcaGainChanged);
 	connect(m_mainStrip, &ConsoleMainStrip::vcaBalanceChanged, this, &ConsoleDock::handleVcaBalanceChanged);
 
+	auto *busRow = new QHBoxLayout();
+	busRow->setContentsMargins(0, 0, 0, 0);
+	busRow->setSpacing(3);
+	// Buses flow right-to-left: Track 6 .. Track 2, with Main Out (Track 1) pinned on the far right
+	for (int i = 4; i >= 0; --i) {
+		const int trackIdx = i + 1; // OBS Tracks 6..2
+		auto *bus = new ConsoleBusStrip(trackIdx, this);
+		bus->applyOptions(m_options);
+		bus->setActive((m_options.visibleBusTracks & (1u << trackIdx)) != 0);
+		connect(bus, &ConsoleBusStrip::busMuteToggled, this, &ConsoleDock::handleBusMuteToggled);
+		connect(bus, &ConsoleBusStrip::routingChanged, this, &ConsoleDock::refreshBusStrips);
+		connect(bus, &ConsoleBusStrip::appearanceChanged, this, [this]() {
+			for (const auto &[id, strip] : m_strips) {
+				if (strip)
+					strip->refreshBusAppearance();
+			}
+		});
+		connect(bus, &ConsoleBusStrip::hideRequested, this, [this](int idx) {
+			ConsoleOptions next = m_options;
+			next.visibleBusTracks &= ~(1u << idx);
+			applyOptions(next);
+		});
+		m_busStrips[i] = bus;
+		busRow->addWidget(bus);
+	}
+	busRow->addWidget(m_mainStrip);
+
 	auto *gearCol = new QVBoxLayout();
 	gearCol->setContentsMargins(2, 0, 0, 0);
 	gearCol->setSpacing(0);
@@ -98,7 +125,7 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 
 	root->addWidget(m_scrollArea, 1);
 	root->addWidget(divider);
-	root->addWidget(m_mainStrip);
+	root->addLayout(busRow);
 	root->addLayout(gearCol);
 
 	m_layoutTimer.setSingleShot(true);
@@ -179,6 +206,10 @@ void ConsoleDock::updateHeightMode()
 
 	if (m_mainStrip)
 		m_mainStrip->setHeightMode(collapsed, ultra);
+	for (ConsoleBusStrip *bus : m_busStrips) {
+		if (bus)
+			bus->setHeightMode(collapsed, ultra);
+	}
 	for (const auto &[id, strip] : m_strips) {
 		if (strip)
 			strip->setHeightMode(collapsed, ultra);
@@ -188,12 +219,14 @@ void ConsoleDock::updateHeightMode()
 void ConsoleDock::onFrontendEvent(enum obs_frontend_event event, void *data)
 {
 	auto *self = static_cast<ConsoleDock *>(data);
-	if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED || event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
+	if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED || event == OBS_FRONTEND_EVENT_FINISHED_LOADING ||
+	    event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
 		QMetaObject::invokeMethod(
 			self,
 			[self]() {
 				self->updateGlobalSources();
 				self->reloadSources();
+				self->refreshBusStrips();
 			},
 			Qt::QueuedConnection);
 	} else if (event == OBS_FRONTEND_EVENT_SCENE_CHANGED) {
@@ -304,6 +337,7 @@ void ConsoleDock::addSourceByUuid(const QString &uuid)
 	connect(strip, &ConsoleChannelStrip::resetOrderRequested, this, &ConsoleDock::handleResetOrder);
 	connect(strip, &ConsoleChannelStrip::hideRequested, this, &ConsoleDock::setSourceHidden);
 	connect(strip, &ConsoleChannelStrip::unhideAllRequested, this, &ConsoleDock::handleUnhideAll);
+	connect(strip, &ConsoleChannelStrip::mixersChanged, this, &ConsoleDock::refreshBusStrips);
 	connect(strip, &ConsoleChannelStrip::sourceDestroyed, this, &ConsoleDock::removeSourceByUuid);
 
 	m_strips[uuid] = strip;
@@ -385,6 +419,7 @@ void ConsoleDock::updateStripLayout()
 	}
 	if (m_optionsPopup)
 		m_optionsPopup->setHiddenTracks(hiddenTracksList());
+	refreshBusStrips();
 }
 
 void ConsoleDock::applyOptions(const ConsoleOptions &opts)
@@ -393,6 +428,14 @@ void ConsoleDock::applyOptions(const ConsoleOptions &opts)
 	ConsoleConfig::instance().setOptions(opts);
 	m_gearBtn->setAccentColor(consoleAccentColor(opts.accent));
 	m_mainStrip->applyOptions(opts);
+	for (int i = 0; i < 5; ++i) {
+		if (ConsoleBusStrip *bus = m_busStrips[i]) {
+			const int trackIdx = i + 1;
+			bus->applyOptions(opts);
+			bus->setActive((opts.visibleBusTracks & (1u << trackIdx)) != 0);
+			bus->setHeightMode(m_collapsedInserts, m_ultraShort);
+		}
+	}
 	for (const auto &[id, strip] : m_strips) {
 		if (strip)
 			strip->applyOptions(opts);
@@ -633,6 +676,54 @@ void ConsoleDock::handleMasterMuteToggled(bool muted)
 	}
 	if (m_mainStrip)
 		m_mainStrip->setMasterMuted(muted);
+}
+
+void ConsoleDock::handleBusMuteToggled(int trackIdx, bool muted)
+{
+	if (trackIdx < 1 || trackIdx >= MAX_AUDIO_MIXES)
+		return;
+	const int slot = trackIdx - 1;
+	const uint32_t bit = 1u << trackIdx;
+
+	if (muted) {
+		m_busMutedSources[slot].clear();
+		for (const auto &[id, strip] : m_strips) {
+			if (!strip)
+				continue;
+			if (OBSSource src = OBSGetStrongRef(strip->weakSource())) {
+				uint32_t m = obs_source_get_audio_mixers(src);
+				if (m & bit) {
+					m_busMutedSources[slot].push_back(id);
+					obs_source_set_audio_mixers(src, m & ~bit);
+				}
+			}
+		}
+	} else {
+		for (const QString &id : m_busMutedSources[slot]) {
+			auto it = m_strips.find(id);
+			if (it != m_strips.end() && it->second) {
+				if (OBSSource src = OBSGetStrongRef(it->second->weakSource())) {
+					uint32_t m = obs_source_get_audio_mixers(src);
+					obs_source_set_audio_mixers(src, m | bit);
+				}
+			}
+		}
+		m_busMutedSources[slot].clear();
+	}
+
+	if (ConsoleBusStrip *bus = m_busStrips[slot])
+		bus->setBusMuted(muted);
+	refreshBusStrips();
+}
+
+void ConsoleDock::refreshBusStrips()
+{
+	if (m_mainStrip)
+		m_mainStrip->refreshTrackInfo();
+	for (ConsoleBusStrip *bus : m_busStrips) {
+		if (bus && bus->isVisible())
+			bus->refreshSourceCount();
+	}
 }
 
 void ConsoleDock::handleVcaGainChanged(float vcaMul)
