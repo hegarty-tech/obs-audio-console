@@ -387,7 +387,7 @@ void ConsoleChannelStrip::setTrackHidden(bool hidden)
 		return;
 	OBSDataAutoRelease priv = obs_source_get_private_settings(src);
 	obs_data_set_bool(priv, "mixer_hidden", hidden);
-	emit hideStateChanged();
+	emit hideStateChanged(hidden);
 }
 
 void ConsoleChannelStrip::updateDbText()

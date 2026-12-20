@@ -46,7 +46,7 @@ signals:
 	void dragFinished();
 	void moveRequested(QString uuid, int delta);
 	void resetOrderRequested();
-	void hideStateChanged();
+	void hideStateChanged(bool hidden);
 	void unhideAllRequested();
 	void sourceDestroyed(QString uuid);
 

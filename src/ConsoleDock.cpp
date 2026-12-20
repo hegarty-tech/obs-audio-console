@@ -304,7 +304,11 @@ void ConsoleDock::addSourceByUuid(const QString &uuid)
 	connect(strip, &ConsoleChannelStrip::dragFinished, this, &ConsoleDock::handleStripDragFinished);
 	connect(strip, &ConsoleChannelStrip::moveRequested, this, &ConsoleDock::handleStripMoveRequested);
 	connect(strip, &ConsoleChannelStrip::resetOrderRequested, this, &ConsoleDock::handleResetOrder);
-	connect(strip, &ConsoleChannelStrip::hideStateChanged, this, &ConsoleDock::queueLayoutUpdate);
+	connect(strip, &ConsoleChannelStrip::hideStateChanged, this, [this](bool nowHidden) {
+		if (nowHidden)
+			m_showHidden = false;
+		queueLayoutUpdate();
+	});
 	connect(strip, &ConsoleChannelStrip::unhideAllRequested, this, &ConsoleDock::handleUnhideAll);
 	connect(strip, &ConsoleChannelStrip::sourceDestroyed, this, &ConsoleDock::removeSourceByUuid);
 
@@ -391,6 +395,8 @@ void ConsoleDock::updateStripLayout()
 		else
 			strip->hide();
 	}
+	if (m_hiddenCount == 0)
+		m_showHidden = false;
 	if (m_optionsPopup)
 		m_optionsPopup->setHiddenInfo(m_showHidden, m_hiddenCount);
 }
