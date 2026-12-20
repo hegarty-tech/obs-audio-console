@@ -54,6 +54,7 @@ signals:
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	bool eventFilter(QObject *watched, QEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
 	void mouseMoveEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
@@ -68,6 +69,7 @@ private:
 
 	void syncFromSource();
 	void updateDbText();
+	QString buildSourceTooltipHtml() const;
 	void showStripContextMenu(const QPoint &globalPos);
 
 	OBSWeakSource m_weakSource;

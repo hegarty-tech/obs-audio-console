@@ -53,7 +53,7 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
   - Independent **MUTE** button (mutes that bus without affecting Track 1 / Main)
   - Clickable **`N SRC ▾`** menu to assign or remove audio sources on that track
   - Custom name and color (synced with **OBS Settings → Output → Audio** track names)
-- **Live Track Info on Hover:** Hover over any bus track's name or badge (on **Main Out**, **Tracks 2–6**, or inside the **`SEND ▾`** popup) to see its OBS Output assignments (**Stream / VOD / Recording**), bitrate, sample rate, channel layout, and routed sources.
+- **Live Track & Channel Info on Hover:** Hover over any **bus track** name/badge (on **Main Out**, **Tracks 2–6**, or inside the **`SEND ▾`** popup) to see its OBS Output assignments (**Stream / VOD / Recording**), bitrate, sample rate, channel layout, and routed sources — or hover over any **channel strip** name plate to see its input device, audio mode, sync offset, monitoring state, color-coded sends, inserts, and MIDI mappings.
 
 ![Multi-Track Bus Strips and SEND Popup](docs/images/console-bus-sends.png)
 

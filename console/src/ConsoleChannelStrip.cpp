@@ -1,5 +1,6 @@
 #include "ConsoleChannelStrip.hpp"
 
+#include "ConsoleConfig.hpp"
 #include "ConsoleInserts.hpp"
 #include "ConsoleMidi.hpp"
 #include "ConsoleWidgets.hpp"
@@ -7,9 +8,11 @@
 #include <obs-frontend-api.h>
 
 #include <QApplication>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLinearGradient>
@@ -17,6 +20,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts, QWidget *parent)
@@ -181,6 +185,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 		setDraggingHighlight(false);
 		emit dragFinished();
 	});
+	m_scribble->installEventFilter(this);
 	root->addWidget(m_scribble);
 
 	// OBS signals
@@ -545,6 +550,181 @@ void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 	});
 
 	menu.exec(globalPos);
+}
+
+QString ConsoleChannelStrip::buildSourceTooltipHtml() const
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return {};
+
+	const char *idStr = obs_source_get_id(src);
+	const char *dispType = idStr ? obs_source_get_display_name(idStr) : nullptr;
+	const QString typeName = (dispType && *dispType) ? QString::fromUtf8(dispType)
+							 : QString::fromUtf8(idStr ? idStr : "Audio Source");
+
+	QString scopeText = m_categoryText;
+	if (m_categoryText == QStringLiteral("GLOBAL"))
+		scopeText = QStringLiteral("Global Audio Device");
+	else if (m_categoryText == QStringLiteral("ACTIVE"))
+		scopeText = QStringLiteral("Active Scene Source");
+	else if (m_categoryText == QStringLiteral("INACTIVE"))
+		scopeText = QStringLiteral("Inactive Source");
+
+	// Friendly input device / media file / URL lookup
+	QString inputDetail;
+	{
+		OBSDataAutoRelease settings = obs_source_get_settings(src);
+		const char *devId = obs_data_get_string(settings, "device_id");
+		if (!devId || !*devId)
+			devId = obs_data_get_string(settings, "device");
+		if (devId && *devId) {
+			if (strcmp(devId, "default") == 0) {
+				inputDetail = QStringLiteral("Default System Device");
+			} else {
+				OBSProperties props = obs_source_properties(src);
+				obs_property_t *p = props ? obs_properties_get(props, "device_id") : nullptr;
+				if (!p && props)
+					p = obs_properties_get(props, "device");
+				if (p && obs_property_get_type(p) == OBS_PROPERTY_LIST) {
+					const size_t n = obs_property_list_item_count(p);
+					for (size_t i = 0; i < n; ++i) {
+						const char *val = obs_property_list_item_string(p, i);
+						if (val && strcmp(val, devId) == 0) {
+							const char *nm = obs_property_list_item_name(p, i);
+							if (nm && *nm)
+								inputDetail = QString::fromUtf8(nm);
+							break;
+						}
+					}
+				}
+				if (inputDetail.isEmpty())
+					inputDetail = QString::fromUtf8(devId);
+			}
+		} else {
+			const char *file = obs_data_get_string(settings, "local_file");
+			const char *url = obs_data_get_string(settings, "url");
+			if (file && *file)
+				inputDetail = QFileInfo(QString::fromUtf8(file)).fileName();
+			else if (url && *url)
+				inputDetail = QString::fromUtf8(url);
+		}
+	}
+
+	const bool forceMono = (obs_source_get_flags(src) & OBS_SOURCE_FLAG_FORCE_MONO) != 0;
+	const long long syncMs = obs_source_get_sync_offset(src) / 1000000LL;
+	const QString syncStr = (syncMs > 0) ? QStringLiteral("+%1 ms").arg(syncMs) : QStringLiteral("%1 ms").arg(syncMs);
+
+	const QString monStr = m_monitoring ? (m_trackDisabled ? QStringLiteral("Monitor Only")
+							       : QStringLiteral("Monitor &amp; Output"))
+					    : QStringLiteral("Off");
+
+	// Active Sends (Tracks 1-6) with color swatches
+	const uint32_t mixers = obs_source_get_audio_mixers(src) & ((1u << MAX_AUDIO_MIXES) - 1u);
+	QStringList sendBadges;
+	for (int i = 0; i < MAX_AUDIO_MIXES; ++i) {
+		if (mixers & (1u << i)) {
+			const QColor c = (i == 0) ? consoleScribbleColor(5) : ConsoleConfig::instance().busTrackColor(i);
+			const QString n = ConsoleConfig::instance().busTrackName(i);
+			sendBadges << QStringLiteral("<span style='color:%1;'>&#9632;</span> %2 %3")
+					      .arg(c.name())
+					      .arg(i + 1)
+					      .arg(n.toHtmlEscaped());
+		}
+	}
+	const QString sendsHtml = sendBadges.isEmpty()
+					  ? QStringLiteral("<span style='color:#ef4444;'>Disabled (no tracks)</span>")
+					  : sendBadges.join(QStringLiteral(" &middot; "));
+
+	// Filters / Inserts
+	struct FilterCtx {
+		int active = 0;
+		int bypassed = 0;
+		QStringList names;
+	} fctx;
+	obs_source_enum_filters(
+		src,
+		[](obs_source_t *, obs_source_t *filter, void *param) {
+			if (!filter)
+				return;
+			auto *c = static_cast<FilterCtx *>(param);
+			const bool en = obs_source_enabled(filter);
+			if (en)
+				++c->active;
+			else
+				++c->bypassed;
+			const char *fn = obs_source_get_name(filter);
+			if (fn && *fn) {
+				QString s = QString::fromUtf8(fn).toHtmlEscaped();
+				if (!en)
+					s = QStringLiteral("<span style='color:#7b8494;'>%1 (off)</span>").arg(s);
+				c->names << s;
+			}
+		},
+		&fctx);
+
+	QString filtersHtml;
+	if (fctx.names.isEmpty()) {
+		filtersHtml = QStringLiteral("<span style='color:#8c95a6;'>None</span>");
+	} else {
+		QStringList shown = fctx.names.mid(0, 6);
+		if (fctx.names.size() > 6)
+			shown << QStringLiteral("+%1 more").arg(fctx.names.size() - 6);
+		filtersHtml = shown.join(QStringLiteral(", "));
+	}
+
+	// MIDI bindings on this channel strip
+	QStringList midiList;
+	auto *midi = ConsoleMidiManager::instance();
+	const ConsoleMidiTarget targets[] = {ConsoleMidiTarget::Fader, ConsoleMidiTarget::Pan, ConsoleMidiTarget::Mute,
+					     ConsoleMidiTarget::Solo, ConsoleMidiTarget::Monitor};
+	for (ConsoleMidiTarget t : targets) {
+		if (auto b = midi->bindingFor(m_uuid, t)) {
+			midiList << QStringLiteral("%1 (%2)")
+					    .arg(ConsoleMidiManager::targetName(t).toHtmlEscaped())
+					    .arg(b->displayLabel().toHtmlEscaped());
+		}
+	}
+
+	const QColor stripCol = m_trackDisabled ? QColor("#64748b") : m_activeScribbleColor;
+
+	QString html;
+	html += QStringLiteral("<div style='min-width:230px;'>");
+	html += QStringLiteral("<div style='font-size:12px; margin-bottom:2px;'>"
+			       "<span style='color:%1;'>&#9632;</span> <b>%2</b></div>")
+			.arg(stripCol.name())
+			.arg(m_sourceName.toHtmlEscaped());
+	html += QStringLiteral("<div style='color:#8c95a6; margin-bottom:5px;'>%1 &middot; %2</div>")
+			.arg(typeName.toHtmlEscaped())
+			.arg(scopeText.toHtmlEscaped());
+	if (!inputDetail.isEmpty()) {
+		html += QStringLiteral("<div style='margin-bottom:3px;'><b>Input:</b> %1</div>")
+				.arg(inputDetail.toHtmlEscaped());
+	}
+	html += QStringLiteral("<div style='margin-bottom:3px;'><b>Audio:</b> %1 &middot; Sync %2 &middot; Mon: %3</div>")
+			.arg(forceMono ? QStringLiteral("Force Mono") : QStringLiteral("Stereo"))
+			.arg(syncStr)
+			.arg(monStr);
+	html += QStringLiteral("<div style='margin-bottom:3px;'><b>Sends:</b> %1</div>").arg(sendsHtml);
+	html += QStringLiteral("<div style='margin-bottom:2px;'><b>Inserts (%1):</b> %2</div>")
+			.arg(fctx.active)
+			.arg(filtersHtml);
+	if (!midiList.isEmpty()) {
+		html += QStringLiteral("<div style='margin-top:3px;'><b>MIDI:</b> %1</div>")
+				.arg(midiList.join(QStringLiteral(", ")));
+	}
+	html += QStringLiteral("</div>");
+	return html;
+}
+
+bool ConsoleChannelStrip::eventFilter(QObject *watched, QEvent *event)
+{
+	if (watched == m_scribble && event->type() == QEvent::ToolTip) {
+		auto *he = static_cast<QHelpEvent *>(event);
+		QToolTip::showText(he->globalPos(), buildSourceTooltipHtml(), m_scribble);
+		return true;
+	}
+	return QFrame::eventFilter(watched, event);
 }
 
 void ConsoleChannelStrip::paintEvent(QPaintEvent *)
