@@ -41,6 +41,7 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 
 ### Mixing & Metering
 - **Faders:** Drag vertically to adjust volume. Hold **Shift** for fine adjustments, or **double-click** to reset to `0.0 dB`.
+- **Input:** Click the input slot at the top of a channel strip to choose its audio device, then a single input, a stereo pair, or **All channels**. You can also right-click a track → **Input**. OBS passes at most 8 channels in **All channels** mode, so pick inputs 9 and up individually. Cameras and other sources without an audio device list show their type instead.
 - **Pan:** Drag the **PAN** knob vertically to balance Left/Right. Hold **Shift** for fine control, or **double-click** to return to Center (`C`).
 - **Mute / Solo / Monitor:** Click **M** to mute, **S** to solo one or more tracks, and **MON** to toggle audio monitoring.
 - **Peak / Clip Reset:** Click the numeric peak readout at the top of any meter to clear `CLIP` and reset the peak hold.

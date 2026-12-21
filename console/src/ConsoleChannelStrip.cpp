@@ -1,6 +1,8 @@
 #include "ConsoleChannelStrip.hpp"
 
+#include "ConsoleAudioDevices.hpp"
 #include "ConsoleConfig.hpp"
+#include "ConsoleInputSlot.hpp"
 #include "ConsoleInserts.hpp"
 #include "ConsoleMidi.hpp"
 #include "ConsoleWidgets.hpp"
@@ -41,6 +43,17 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	auto *root = new QVBoxLayout(this);
 	root->setContentsMargins(1, 1, 1, 1);
 	root->setSpacing(0);
+
+	// 0. Input selector
+	auto *inputWrap = new QWidget(this);
+	auto *inputLay = new QHBoxLayout(inputWrap);
+	inputLay->setContentsMargins(4, 4, 4, 0);
+	m_inputSlot = new ConsoleInputSlot(inputWrap);
+	connect(m_inputSlot, &ConsoleInputSlot::menuRequested, this, &ConsoleChannelStrip::showInputMenu);
+	connect(ConsoleAudioDevices::instance(), &ConsoleAudioDevices::devicesChanged, this,
+		&ConsoleChannelStrip::refreshInput);
+	inputLay->addWidget(m_inputSlot);
+	root->addWidget(inputWrap);
 
 	// 1. Inserts section
 	auto *insSection = new QWidget(this);
@@ -193,6 +206,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	m_signals.emplace_back(sh, "mute", obsMutedChanged, this);
 	m_signals.emplace_back(sh, "monitor", obsMonitoringChanged, this);
 	m_signals.emplace_back(sh, "audio_mixers", obsMixersChanged, this);
+	m_signals.emplace_back(sh, "update", obsUpdated, this);
 	m_signals.emplace_back(sh, "rename", obsRenamed, this);
 	m_signals.emplace_back(sh, "destroy", obsDestroyed, this);
 	m_signals.emplace_back(sh, "remove", obsDestroyed, this);
@@ -272,6 +286,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 
 	applyOptions(m_options);
 	syncFromSource();
+	refreshInput();
 }
 
 ConsoleChannelStrip::~ConsoleChannelStrip()
@@ -314,6 +329,12 @@ void ConsoleChannelStrip::obsMixersChanged(void *data, calldata_t *)
 			emit self->mixersChanged();
 		},
 		Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsUpdated(void *data, calldata_t *)
+{
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	QMetaObject::invokeMethod(self, [self]() { self->refreshInput(); }, Qt::QueuedConnection);
 }
 
 void ConsoleChannelStrip::obsRenamed(void *data, calldata_t *params)
@@ -428,6 +449,7 @@ void ConsoleChannelStrip::applyOptions(const ConsoleOptions &opts)
 	setFixedWidth(static_cast<int>(opts.density));
 	const QColor acc = consoleAccentColor(opts.accent);
 	m_inserts->setAccentColor(acc);
+	m_inputSlot->setAccentColor(acc);
 	m_panKnob->setAccentColor(acc);
 	m_fader->setCompact(compact);
 	m_meter->setMeterStyle(opts.meterStyle);
@@ -445,6 +467,7 @@ void ConsoleChannelStrip::refreshBusAppearance()
 
 void ConsoleChannelStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
 {
+	m_inputSlot->parentWidget()->setVisible(!ultraShort);
 	m_insertsHeader->setVisible(!collapsedInserts);
 	m_inserts->setCollapsedMode(collapsedInserts);
 	if (m_busAssign)
@@ -488,14 +511,68 @@ void ConsoleChannelStrip::setDragPlaceholder(bool placeholder)
 	update();
 }
 
+/* Kept out of syncFromSource(): listing devices is too slow to run on every fader or mute change. */
+void ConsoleChannelStrip::refreshInput()
+{
+	if (OBSSource src = OBSGetStrongRef(m_weakSource))
+		m_inputSlot->setState(consoleInputState(src));
+}
+
+void ConsoleChannelStrip::showInputMenu(const QPoint &globalPos)
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return;
+	auto *menu = new QMenu(this);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	consoleFillInputMenu(menu, src, [this](const QString &id, ConsoleInputRouting::Channels c) { pickInput(id, c); });
+	menu->popup(globalPos);
+}
+
+void ConsoleChannelStrip::pickInput(const QString &deviceId, ConsoleInputRouting::Channels channels)
+{
+	OBSSource src = OBSGetStrongRef(m_weakSource);
+	if (!src)
+		return;
+	const ConsoleInputState current = consoleInputState(src);
+	if (current.deviceId == deviceId && (!current.channelsEditable || current.channels == channels))
+		return;
+
+	if (!obs_frontend_streaming_active() && !obs_frontend_recording_active()) {
+		applyInput(deviceId, channels);
+		return;
+	}
+
+	// Not modal-blocking: the source, and this strip, may be deleted while the question is open.
+	auto *box = new QMessageBox(QMessageBox::Question, tr("Change Input While Live?"),
+				    tr("Changing the input of \"%1\" will briefly interrupt its audio in your stream or recording.")
+					    .arg(m_sourceName),
+				    QMessageBox::Yes | QMessageBox::No, window());
+	box->setAttribute(Qt::WA_DeleteOnClose);
+	box->setTextFormat(Qt::PlainText);
+	box->setDefaultButton(QMessageBox::No);
+	connect(box, &QMessageBox::finished, this, [this, deviceId, channels](int result) {
+		if (result == QMessageBox::Yes)
+			applyInput(deviceId, channels);
+	});
+	box->open();
+}
+
+void ConsoleChannelStrip::applyInput(const QString &deviceId, ConsoleInputRouting::Channels channels)
+{
+	if (OBSSource src = OBSGetStrongRef(m_weakSource))
+		consoleApplyInput(src, deviceId, channels);
+}
+
 void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 {
 	OBSSource src = OBSGetStrongRef(m_weakSource);
 	if (!src)
 		return;
 
-	QMenu menu(this);
-	QAction *renameAct = menu.addAction(tr("Rename…"));
+	auto *menu = new QMenu(this);
+	menu->setAttribute(Qt::WA_DeleteOnClose);
+	QAction *renameAct = menu->addAction(tr("Rename…"));
 	connect(renameAct, &QAction::triggered, this, [this]() {
 		OBSSource s = OBSGetStrongRef(m_weakSource);
 		if (!s)
@@ -515,41 +592,46 @@ void ConsoleChannelStrip::showStripContextMenu(const QPoint &globalPos)
 		obs_source_set_name(s, newName.toUtf8().constData());
 	});
 
-	QAction *colorAct = menu.addAction(tr("Track Color…"));
+	QAction *colorAct = menu->addAction(tr("Track Color…"));
 	connect(colorAct, &QAction::triggered, this, [this]() { m_scribble->showColorPicker(); });
 
-	QAction *disableAct = menu.addAction(m_trackDisabled ? tr("Enable Track (Route to Main)")
-							     : tr("Disable Track (Unroute from Main)"));
+	if (consoleInputState(src).editable) {
+		consoleFillInputMenu(menu->addMenu(tr("Input")), src,
+				     [this](const QString &id, ConsoleInputRouting::Channels c) { pickInput(id, c); });
+	}
+
+	QAction *disableAct = menu->addAction(m_trackDisabled ? tr("Enable Track (Route to Main)")
+							      : tr("Disable Track (Unroute from Main)"));
 	connect(disableAct, &QAction::triggered, this, [this]() { setTrackDisabled(!m_trackDisabled); });
 
 	const bool hidden = isTrackHidden();
-	QAction *hideAct = menu.addAction(hidden ? tr("Unhide Track") : tr("Hide Track"));
+	QAction *hideAct = menu->addAction(hidden ? tr("Unhide Track") : tr("Hide Track"));
 	connect(hideAct, &QAction::triggered, this, [this, hidden]() { emit hideRequested(m_uuid, !hidden); });
 
-	QAction *unhideAllAct = menu.addAction(tr("Unhide All Tracks"));
+	QAction *unhideAllAct = menu->addAction(tr("Unhide All Tracks"));
 	connect(unhideAllAct, &QAction::triggered, this, &ConsoleChannelStrip::unhideAllRequested);
 
-	menu.addSeparator();
-	QAction *leftAct = menu.addAction(tr("Move Track Left"));
+	menu->addSeparator();
+	QAction *leftAct = menu->addAction(tr("Move Track Left"));
 	connect(leftAct, &QAction::triggered, this, [this]() { emit moveRequested(m_uuid, -1); });
-	QAction *rightAct = menu.addAction(tr("Move Track Right"));
+	QAction *rightAct = menu->addAction(tr("Move Track Right"));
 	connect(rightAct, &QAction::triggered, this, [this]() { emit moveRequested(m_uuid, 1); });
-	QAction *resetAct = menu.addAction(tr("Reset Track Order"));
+	QAction *resetAct = menu->addAction(tr("Reset Track Order"));
 	connect(resetAct, &QAction::triggered, this, &ConsoleChannelStrip::resetOrderRequested);
 
-	menu.addSeparator();
-	QAction *filtersAct = menu.addAction(tr("Filters"));
+	menu->addSeparator();
+	QAction *filtersAct = menu->addAction(tr("Filters"));
 	connect(filtersAct, &QAction::triggered, this, [this]() {
 		if (OBSSource s = OBSGetStrongRef(m_weakSource))
 			obs_frontend_open_source_filters(s);
 	});
-	QAction *propsAct = menu.addAction(tr("Properties"));
+	QAction *propsAct = menu->addAction(tr("Properties"));
 	connect(propsAct, &QAction::triggered, this, [this]() {
 		if (OBSSource s = OBSGetStrongRef(m_weakSource))
 			obs_frontend_open_source_properties(s);
 	});
 
-	menu.exec(globalPos);
+	menu->popup(globalPos);
 }
 
 QString ConsoleChannelStrip::buildSourceTooltipHtml() const
@@ -575,32 +657,30 @@ QString ConsoleChannelStrip::buildSourceTooltipHtml() const
 	QString inputDetail;
 	{
 		OBSDataAutoRelease settings = obs_source_get_settings(src);
-		const char *devId = obs_data_get_string(settings, "device_id");
-		if (!devId || !*devId)
-			devId = obs_data_get_string(settings, "device");
-		if (devId && *devId) {
-			if (strcmp(devId, "default") == 0) {
-				inputDetail = QStringLiteral("Default System Device");
-			} else {
-				OBSProperties props = obs_source_properties(src);
-				obs_property_t *p = props ? obs_properties_get(props, "device_id") : nullptr;
-				if (!p && props)
-					p = obs_properties_get(props, "device");
-				if (p && obs_property_get_type(p) == OBS_PROPERTY_LIST) {
-					const size_t n = obs_property_list_item_count(p);
-					for (size_t i = 0; i < n; ++i) {
-						const char *val = obs_property_list_item_string(p, i);
-						if (val && strcmp(val, devId) == 0) {
-							const char *nm = obs_property_list_item_name(p, i);
-							if (nm && *nm)
-								inputDetail = QString::fromUtf8(nm);
-							break;
-						}
+		const char *devId = obs_data_get_string(settings, "device");
+		const ConsoleInputState input = consoleInputState(src);
+		if (input.editable) {
+			const std::string suffix = ConsoleInputRouting::channelSuffix(input.channels);
+			inputDetail = input.name;
+			if (!suffix.empty())
+				inputDetail += QStringLiteral(" · ") + QString::fromStdString(suffix);
+			if (input.missing)
+				inputDetail += QStringLiteral(" (not connected)");
+		} else if (devId && *devId) {
+			OBSProperties props = obs_source_properties(src);
+			obs_property_t *p = props ? obs_properties_get(props, "device") : nullptr;
+			if (p && obs_property_get_type(p) == OBS_PROPERTY_LIST) {
+				const size_t n = obs_property_list_item_count(p);
+				for (size_t i = 0; i < n; ++i) {
+					const char *val = obs_property_list_item_string(p, i);
+					if (val && strcmp(val, devId) == 0) {
+						inputDetail = QString::fromUtf8(obs_property_list_item_name(p, i));
+						break;
 					}
 				}
-				if (inputDetail.isEmpty())
-					inputDetail = QString::fromUtf8(devId);
 			}
+			if (inputDetail.isEmpty())
+				inputDetail = QString::fromUtf8(devId);
 		} else {
 			const char *file = obs_data_get_string(settings, "local_file");
 			const char *url = obs_data_get_string(settings, "url");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ConsoleInputRouting.hpp"
 #include "ConsoleTheme.hpp"
 
 #include <obs.hpp>
@@ -11,6 +12,7 @@
 class ConsoleBusAssignBar;
 class ConsoleButton;
 class ConsoleFader;
+class ConsoleInputSlot;
 class ConsoleInserts;
 class ConsoleMeter;
 class ConsolePanKnob;
@@ -64,11 +66,16 @@ private:
 	static void obsMutedChanged(void *data, calldata_t *params);
 	static void obsMonitoringChanged(void *data, calldata_t *params);
 	static void obsMixersChanged(void *data, calldata_t *params);
+	static void obsUpdated(void *data, calldata_t *params);
 	static void obsRenamed(void *data, calldata_t *params);
 	static void obsDestroyed(void *data, calldata_t *params);
 
 	void syncFromSource();
 	void updateDbText();
+	void refreshInput();
+	void showInputMenu(const QPoint &globalPos);
+	void pickInput(const QString &deviceId, ConsoleInputRouting::Channels channels);
+	void applyInput(const QString &deviceId, ConsoleInputRouting::Channels channels);
 	QString buildSourceTooltipHtml() const;
 	void showStripContextMenu(const QPoint &globalPos);
 
@@ -91,6 +98,7 @@ private:
 	bool m_dragStarted = false;
 	QPoint m_pressPos;
 
+	ConsoleInputSlot *m_inputSlot = nullptr;
 	QLabel *m_insertsHeader = nullptr;
 	ConsoleInserts *m_inserts = nullptr;
 	ConsolePanKnob *m_panKnob = nullptr;
