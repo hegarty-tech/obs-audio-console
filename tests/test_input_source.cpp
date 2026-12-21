@@ -1,5 +1,6 @@
 #include "ConsoleInputSource.hpp"
 #include "check.hpp"
+#include "obs_shutdown.hpp"
 
 using namespace ConsoleInputRouting;
 
@@ -195,6 +196,6 @@ int main()
 	camera();
 	plain();
 
-	obs_shutdown();
+	shutdownObs();
 	return g_failures ? 1 : 0;
 }

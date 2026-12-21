@@ -33,5 +33,5 @@ if(APPLE)
   console_add_test(label_style "${CONSOLE_SRC}/ConsoleLabelStyle.cpp")
   target_link_libraries(test_label_style PRIVATE Qt6::Widgets)
   set_tests_properties(input_menu label_style PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=${OBS_QT6_DIR}/plugins/platforms")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${OBS_QT6_DIR}/plugins/platforms")
 endif()

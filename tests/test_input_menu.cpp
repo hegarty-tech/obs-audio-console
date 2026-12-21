@@ -1,5 +1,6 @@
 #include "ConsoleInputSlot.hpp"
 #include "check.hpp"
+#include "obs_shutdown.hpp"
 
 #include <QApplication>
 #include <QMenu>
@@ -66,6 +67,6 @@ int main(int argc, char **argv)
 		OBSSourceAutoRelease source = obs_source_create(info.id, "mic", settings, nullptr);
 		picks_from_menu(source);
 	}
-	obs_shutdown();
+	shutdownObs();
 	return g_failures ? 1 : 0;
 }
