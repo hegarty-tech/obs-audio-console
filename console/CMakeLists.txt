@@ -7,6 +7,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleMidi.hpp
   src/ConsoleWidgets.cpp
   src/ConsoleWidgets.hpp
+  src/ConsoleInputRouting.cpp
+  src/ConsoleInputRouting.hpp
   src/ConsoleInserts.cpp
   src/ConsoleInserts.hpp
   src/ConsoleChannelStrip.cpp

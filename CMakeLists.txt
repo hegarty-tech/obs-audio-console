@@ -27,6 +27,9 @@ endif()
 
 add_subdirectory(console)
 
+enable_testing()
+add_subdirectory(tests)
+
 if(APPLE)
   add_subdirectory(audiounit)
 
