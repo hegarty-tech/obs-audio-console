@@ -16,13 +16,26 @@ int obsOutputChannels()
 	return obs_get_audio_info(&info) ? static_cast<int>(get_audio_channels(info.speakers)) : 2;
 }
 
-/* Null unless the source is audio-only: re-pointing a camera would change its picture too. */
-obs_property_t *deviceProperty(obs_source_t *source, const OBSProperties &props)
+/* Null for anything but audio-only sources: re-pointing a camera would change its picture too,
+ * and building a screen capture's properties can block the UI thread. */
+OBSProperties inputProperties(obs_source_t *source)
 {
 	const uint32_t flags = obs_source_get_output_flags(source);
-	if ((flags & OBS_SOURCE_AUDIO) == 0 || (flags & OBS_SOURCE_VIDEO) != 0 || !props)
+	if ((flags & OBS_SOURCE_AUDIO) == 0 || (flags & OBS_SOURCE_VIDEO) != 0)
 		return nullptr;
-	obs_property_t *p = obs_properties_get(props, kDeviceKey);
+
+	// Ask the CoreAudio types without an instance. On a live source, OBS's property callbacks
+	// read channel names that are freed once the device disconnects, which crashes.
+	// Other types may not accept a missing instance.
+	const char *type = obs_source_get_unversioned_id(source);
+	if (type && strncmp(type, "coreaudio_", strlen("coreaudio_")) == 0)
+		return obs_get_source_properties(obs_source_get_id(source));
+	return obs_source_properties(source);
+}
+
+obs_property_t *deviceProperty(const OBSProperties &props)
+{
+	obs_property_t *p = props ? obs_properties_get(props, kDeviceKey) : nullptr;
 	if (!p || obs_property_get_type(p) != OBS_PROPERTY_LIST ||
 	    obs_property_list_format(p) != OBS_COMBO_FORMAT_STRING)
 		return nullptr;
@@ -51,15 +64,15 @@ QString typeName(obs_source_t *source)
 
 QList<ConsoleInputDevice> consoleInputDevices(obs_source_t *source)
 {
-	OBSProperties props = obs_source_properties(source);
-	return devicesFrom(deviceProperty(source, props));
+	OBSProperties props = inputProperties(source);
+	return devicesFrom(deviceProperty(props));
 }
 
 ConsoleInputState consoleInputState(obs_source_t *source)
 {
 	ConsoleInputState state;
-	OBSProperties props = obs_source_properties(source);
-	obs_property_t *p = deviceProperty(source, props);
+	OBSProperties props = inputProperties(source);
+	obs_property_t *p = deviceProperty(props);
 	if (!p) {
 		state.name = typeName(source);
 		return state;

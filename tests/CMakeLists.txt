@@ -19,3 +19,16 @@ endfunction()
 console_add_test(input_routing "${CONSOLE_SRC}/ConsoleInputRouting.cpp")
 console_add_test(input_source "${CONSOLE_SRC}/ConsoleInputRouting.cpp" "${CONSOLE_SRC}/ConsoleInputSource.cpp")
 target_link_libraries(test_input_source PRIVATE Qt6::Core)
+
+if(APPLE)
+  console_add_test(input_menu
+    "${CONSOLE_SRC}/ConsoleAudioDevices.cpp" "${CONSOLE_SRC}/ConsoleAudioDevices.hpp"
+    "${CONSOLE_SRC}/ConsoleInputRouting.cpp"
+    "${CONSOLE_SRC}/ConsoleInputSlot.cpp" "${CONSOLE_SRC}/ConsoleInputSlot.hpp"
+    "${CONSOLE_SRC}/ConsoleInputSource.cpp"
+  )
+  set_target_properties(test_input_menu PROPERTIES AUTOMOC ON)
+  target_link_libraries(test_input_menu PRIVATE Qt6::Widgets "-framework CoreAudio" "-framework CoreFoundation")
+  set_tests_properties(input_menu PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=${OBS_QT6_DIR}/plugins/platforms")
+endif()

@@ -4,10 +4,13 @@
 using namespace ConsoleInputRouting;
 
 static int g_updates = 0;
+static int g_propertyReads = 0;
+static int g_liveCallbacks = 0;
 static bool g_devAConnected = true;
 
-static obs_properties_t *deviceProperties(void *)
+static obs_properties_t *deviceProperties(void *data)
 {
+	++g_propertyReads;
 	obs_properties_t *props = obs_properties_create();
 	obs_property_t *list =
 		obs_properties_add_list(props, "device_id", "Device", OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
@@ -15,6 +18,15 @@ static obs_properties_t *deviceProperties(void *)
 		obs_property_list_add_string(list, "Dev A", "a");
 	obs_property_list_add_string(list, "Twin", "t1");
 	obs_property_list_add_string(list, "Twin", "t2");
+	// OBS's CoreAudio callbacks crash on a live source whose mapped device has gone.
+	obs_property_set_modified_callback2(
+		list,
+		[](void *instance, obs_properties_t *, obs_property_t *, obs_data_t *) {
+			if (instance)
+				++g_liveCallbacks;
+			return false;
+		},
+		data);
 	return props;
 }
 
@@ -102,6 +114,28 @@ static void remembers_name()
 	g_devAConnected = true;
 }
 
+static void coreaudio_never_runs_live_callbacks()
+{
+	OBSSourceAutoRelease s = make("coreaudio_input_capture", "a");
+	g_liveCallbacks = 0;
+	consoleInputState(s);
+	consoleInputDevices(s);
+	consoleApplyInput(s, "gone", kMono3);
+	const ConsoleInputState st = consoleInputState(s);
+	CHECK(st.missing);
+	CHECK(st.channels == kMono3);
+	CHECK(g_liveCallbacks == 0);
+}
+
+static void video_properties_not_read()
+{
+	OBSSourceAutoRelease s = make("fake_camera", "t1");
+	g_propertyReads = 0;
+	consoleInputState(s);
+	consoleInputDevices(s);
+	CHECK(g_propertyReads == 0);
+}
+
 static void default_not_missing()
 {
 	OBSSourceAutoRelease s = make("coreaudio_input_capture", "default");
@@ -154,6 +188,8 @@ int main()
 	same_name_devices_use_id();
 	applies_missing_device();
 	remembers_name();
+	coreaudio_never_runs_live_callbacks();
+	video_properties_not_read();
 	default_not_missing();
 	other_type();
 	camera();

@@ -71,8 +71,10 @@ void consoleFillInputMenu(QMenu *menu, obs_source_t *source, const ConsoleInputP
 			act = sub->menuAction();
 		} else {
 			act = menu->addAction(menuText(device.name));
+			// Re-picking the current device must not reset a map made in Properties.
+			const Channels channels = isCurrent ? state.channels : Channels{};
 			QObject::connect(act, &QAction::triggered, menu,
-					 [pick, id = device.id]() { pick(id, Channels{}); });
+					 [pick, id = device.id, channels]() { pick(id, channels); });
 		}
 		act->setCheckable(true);
 		act->setChecked(isCurrent);
