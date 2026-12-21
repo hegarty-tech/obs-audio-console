@@ -1,5 +1,6 @@
 #include "ConsoleInserts.hpp"
 
+#include "ConsoleLabelStyle.hpp"
 #include "ConsoleMidi.hpp"
 
 #include <obs-frontend-api.h>
@@ -474,12 +475,12 @@ void ConsoleInserts::showCollapsedPopup(QWidget *anchor)
 
 	auto *titleLbl = new QLabel(QStringLiteral("%1 · FX").arg(QString::fromUtf8(obs_source_get_name(source))).toUpper(),
 				    popup);
-	titleLbl->setFont(hdrFont);
-	titleLbl->setStyleSheet("color: #7c8594; background: transparent;");
+	consoleStyleLabel(titleLbl, hdrFont,
+			  "color: #7c8594; background: transparent;");
 
 	auto *countLbl = new QLabel(QStringLiteral("%1 ON").arg(activeCount), popup);
-	countLbl->setFont(hdrFont);
-	countLbl->setStyleSheet("color: #7c8594; background: transparent;");
+	consoleStyleLabel(countLbl, hdrFont,
+			  "color: #7c8594; background: transparent;");
 
 	hdrRow->addWidget(titleLbl, 1);
 	hdrRow->addWidget(countLbl, 0);

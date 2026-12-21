@@ -1,6 +1,7 @@
 #include "ConsoleWidgets.hpp"
 
 #include "ConsoleConfig.hpp"
+#include "ConsoleLabelStyle.hpp"
 #include "ConsoleMidi.hpp"
 
 #include <util/platform.h>
@@ -964,8 +965,8 @@ void ConsoleScribbleStrip::showColorPicker()
 	root->setSpacing(7);
 
 	auto *hdr = new QLabel(tr("TRACK COLOR"), popup);
-	hdr->setFont(uiFont(7.8, QFont::Bold));
-	hdr->setStyleSheet("color: #7c8594; background: transparent;");
+	consoleStyleLabel(hdr, uiFont(7.8, QFont::Bold),
+			  "color: #7c8594; background: transparent;");
 	root->addWidget(hdr);
 
 	auto *grid = new QGridLayout();
@@ -1119,15 +1120,14 @@ ConsoleMainStrip::ConsoleMainStrip(QWidget *parent) : QFrame(parent)
 	insLay->setSpacing(3);
 	m_busHeaderLabel = new QLabel(QStringLiteral("MAIN BUS"), insHeader);
 	m_busHeaderLabel->setAlignment(Qt::AlignCenter);
-	m_busHeaderLabel->setFont(uiFont(7.5, QFont::Bold));
-	m_busHeaderLabel->setStyleSheet("color: #5e6675; background: transparent; border: none;");
+	consoleStyleLabel(m_busHeaderLabel, uiFont(7.5, QFont::Bold),
+			  "color: #5e6675; background: transparent; border: none;");
 	insLay->addWidget(m_busHeaderLabel);
 
 	m_trackBadgeLabel = new QLabel(QStringLiteral("Track 1"), insHeader);
 	m_trackBadgeLabel->setAlignment(Qt::AlignCenter);
-	m_trackBadgeLabel->setFont(monoFont(8.5, QFont::Medium));
-	m_trackBadgeLabel->setStyleSheet(
-		"color: #9aa3b2; background: #12151a; border: 1px solid #2a303b; border-radius: 3px; padding: 2px 4px;");
+	consoleStyleLabel(m_trackBadgeLabel, monoFont(8.5, QFont::Medium),
+			  "color: #9aa3b2; background: #12151a; border: 1px solid #2a303b; border-radius: 3px; padding: 2px 4px;");
 	insLay->addWidget(m_trackBadgeLabel);
 	m_insertsSpacer = insHeader;
 	root->addWidget(insHeader);
@@ -1226,9 +1226,8 @@ ConsoleMainStrip::ConsoleMainStrip(QWidget *parent) : QFrame(parent)
 	dbLay->setContentsMargins(5, 2, 5, 5);
 	m_dbLabel = new QLabel(QStringLiteral("0.0 dB"), dbWrap);
 	m_dbLabel->setAlignment(Qt::AlignCenter);
-	m_dbLabel->setFont(monoFont(8.5));
-	m_dbLabel->setStyleSheet(
-		"color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 3px;");
+	consoleStyleLabel(m_dbLabel, monoFont(8.5),
+			  "color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 3px;");
 	dbLay->addWidget(m_dbLabel);
 	root->addWidget(dbWrap);
 
@@ -1541,11 +1540,11 @@ public:
 		auto *hdrRow = new QHBoxLayout();
 		hdrRow->setContentsMargins(2, 0, 2, 4);
 		auto *lbl = new QLabel(QStringLiteral("SENDS"), this);
-		lbl->setFont(uiFont(8.0, QFont::Bold));
-		lbl->setStyleSheet("color: #8c95a6; background: transparent;");
+		consoleStyleLabel(lbl, uiFont(8.0, QFont::Bold),
+				  "color: #8c95a6; background: transparent;");
 		auto *srcLbl = new QLabel(sourceName.isEmpty() ? QStringLiteral("Source") : sourceName, this);
-		srcLbl->setFont(uiFont(9.5, QFont::DemiBold));
-		srcLbl->setStyleSheet("color: #edf0f5; background: transparent;");
+		consoleStyleLabel(srcLbl, uiFont(9.5, QFont::DemiBold),
+				  "color: #edf0f5; background: transparent;");
 		srcLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 		hdrRow->addWidget(lbl);
 		hdrRow->addWidget(srcLbl, 1);
@@ -1755,13 +1754,12 @@ ConsoleBusStrip::ConsoleBusStrip(int trackIdx, QWidget *parent)
 
 	m_busHeaderLabel = new QLabel(QStringLiteral("BUS"), hdr);
 	m_busHeaderLabel->setAlignment(Qt::AlignCenter);
-	m_busHeaderLabel->setFont(uiFont(7.5, QFont::Bold));
-	m_busHeaderLabel->setStyleSheet("color: #6b7385; background: transparent; border: none;");
+	consoleStyleLabel(m_busHeaderLabel, uiFont(7.5, QFont::Bold),
+			  "color: #6b7385; background: transparent; border: none;");
 	hdrLay->addWidget(m_busHeaderLabel);
 
 	m_trackBadgeLabel = new QLabel(QStringLiteral("TRK %1").arg(m_trackIdx + 1), hdr);
 	m_trackBadgeLabel->setAlignment(Qt::AlignCenter);
-	m_trackBadgeLabel->setFont(monoFont(7.5, QFont::Bold));
 	m_trackBadgeLabel->setFixedHeight(20);
 	updateBadgeStyle();
 	hdrLay->addWidget(m_trackBadgeLabel);
@@ -1773,7 +1771,7 @@ ConsoleBusStrip::ConsoleBusStrip(int trackIdx, QWidget *parent)
 	routingBtn->setToolTip(tr("Click to assign OBS audio sources to Track %1").arg(m_trackIdx + 1));
 	routingBtn->setStyleSheet(
 		"QPushButton { color: #b8c2d2; background: #15181f; border: 1px solid #2b313e; border-radius: 3px; "
-		"padding: 0 2px; }"
+		"padding: 0 2px; font-size: 7pt; font-weight: bold; }"
 		"QPushButton:hover { color: #f1f5f9; background: #1e232d; border-color: #465066; }");
 	connect(routingBtn, &QPushButton::clicked, this, &ConsoleBusStrip::showRoutingPopup);
 	m_routingBtn = routingBtn;
@@ -1847,9 +1845,8 @@ ConsoleBusStrip::ConsoleBusStrip(int trackIdx, QWidget *parent)
 	dbLay->setContentsMargins(4, 2, 4, 5);
 	m_dbLabel = new QLabel(QStringLiteral("-∞"), dbWrap);
 	m_dbLabel->setAlignment(Qt::AlignCenter);
-	m_dbLabel->setFont(monoFont(8.0));
-	m_dbLabel->setStyleSheet(
-		"color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 2px;");
+	consoleStyleLabel(m_dbLabel, monoFont(8.0),
+			  "color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 2px;");
 	dbLay->addWidget(m_dbLabel);
 	root->addWidget(dbWrap);
 
@@ -1967,7 +1964,8 @@ void ConsoleBusStrip::updateBadgeStyle()
 	bg.setAlpha(38);
 	QColor border = m_busColor;
 	border.setAlpha(140);
-	m_trackBadgeLabel->setStyleSheet(
+	consoleStyleLabel(
+		m_trackBadgeLabel, monoFont(7.5, QFont::Bold),
 		QStringLiteral("color: %1; background: rgba(%2,%3,%4,38); border: 1px solid rgba(%2,%3,%4,140); "
 			       "border-radius: 3px; padding: 1px 2px;")
 			.arg(m_busColor.lighter(125).name())
@@ -2215,8 +2213,8 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 
 	auto addSection = [&](const QString &title, std::initializer_list<QAbstractButton *> btns) {
 		auto *lbl = new QLabel(title.toUpper(), this);
-		lbl->setFont(uiFont(8.0, QFont::Bold));
-		lbl->setStyleSheet("color: #7c8594; background: transparent;");
+		consoleStyleLabel(lbl, uiFont(8.0, QFont::Bold),
+				  "color: #7c8594; background: transparent;");
 		root->addWidget(lbl);
 
 		auto *well = new QFrame(this);
@@ -2279,8 +2277,8 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	root->addWidget(sep);
 
 	auto *midiLbl = new QLabel(tr("MIDI CONTROLLER"), this);
-	midiLbl->setFont(uiFont(8.0, QFont::Bold));
-	midiLbl->setStyleSheet("color: #7c8594; background: transparent;");
+	consoleStyleLabel(midiLbl, uiFont(8.0, QFont::Bold),
+			  "color: #7c8594; background: transparent;");
 	root->addWidget(midiLbl);
 
 	m_midiDeviceCombo = new QComboBox(this);
@@ -2314,8 +2312,8 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	midiFooter->setSpacing(6);
 
 	m_midiStatusLabel = new QLabel(this);
-	m_midiStatusLabel->setFont(uiFont(9.5));
-	m_midiStatusLabel->setStyleSheet("color: #8c95a6; background: transparent;");
+	consoleStyleLabel(m_midiStatusLabel, uiFont(9.5),
+			  "color: #8c95a6; background: transparent;");
 
 	m_midiClearBtn = new ConsolePopupOptionButton(tr("Clear All"), this);
 	m_midiClearBtn->setCheckable(false);
@@ -2339,8 +2337,8 @@ ConsoleOptionsPopup::ConsoleOptionsPopup(const ConsoleOptions &initial, QWidget 
 	hiddenHdrRow->setSpacing(6);
 
 	auto *hiddenLbl = new QLabel(tr("HIDDEN TRACKS"), this);
-	hiddenLbl->setFont(uiFont(8.0, QFont::Bold));
-	hiddenLbl->setStyleSheet("color: #7c8594; background: transparent;");
+	consoleStyleLabel(hiddenLbl, uiFont(8.0, QFont::Bold),
+			  "color: #7c8594; background: transparent;");
 
 	m_unhideAllBtn = new ConsolePopupOptionButton(tr("Unhide All"), this);
 	m_unhideAllBtn->setCheckable(false);
@@ -2414,8 +2412,8 @@ void ConsoleOptionsPopup::setHiddenTracks(const QList<QPair<QString, QString>> &
 	if (hiddenTracks.isEmpty()) {
 		auto *emptyLbl = new QLabel(tr("No hidden tracks"), m_hiddenListContainer);
 		emptyLbl->setAlignment(Qt::AlignCenter);
-		emptyLbl->setFont(uiFont(9.5));
-		emptyLbl->setStyleSheet("color: #5e6675; background: transparent; border: none; padding: 4px;");
+		consoleStyleLabel(emptyLbl, uiFont(9.5),
+				  "color: #5e6675; background: transparent; border: none; padding: 4px;");
 		m_hiddenListLayout->addWidget(emptyLbl);
 	} else {
 		for (const auto &[uuid, name] : hiddenTracks) {

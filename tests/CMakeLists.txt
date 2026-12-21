@@ -29,6 +29,9 @@ if(APPLE)
   )
   set_target_properties(test_input_menu PROPERTIES AUTOMOC ON)
   target_link_libraries(test_input_menu PRIVATE Qt6::Widgets "-framework CoreAudio" "-framework CoreFoundation")
-  set_tests_properties(input_menu PROPERTIES
+
+  console_add_test(label_style "${CONSOLE_SRC}/ConsoleLabelStyle.cpp")
+  target_link_libraries(test_label_style PRIVATE Qt6::Widgets)
+  set_tests_properties(input_menu label_style PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=${OBS_QT6_DIR}/plugins/platforms")
 endif()

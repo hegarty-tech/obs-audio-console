@@ -4,6 +4,7 @@
 #include "ConsoleConfig.hpp"
 #include "ConsoleInputSlot.hpp"
 #include "ConsoleInserts.hpp"
+#include "ConsoleLabelStyle.hpp"
 #include "ConsoleMidi.hpp"
 #include "ConsoleWidgets.hpp"
 
@@ -67,8 +68,8 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	QFont secFont;
 	secFont.setPointSizeF(7.5);
 	secFont.setWeight(QFont::Bold);
-	m_insertsHeader->setFont(secFont);
-	m_insertsHeader->setStyleSheet("color: #5e6675; background: transparent; border: none;");
+	consoleStyleLabel(m_insertsHeader, secFont,
+			  "color: #5e6675; background: transparent; border: none;");
 	insLay->addWidget(m_insertsHeader);
 
 	m_inserts = new ConsoleInserts(source, insSection);
@@ -160,9 +161,8 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	m_dbLabel->setAlignment(Qt::AlignCenter);
 	QFont dbFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
 	dbFont.setPointSizeF(8.5);
-	m_dbLabel->setFont(dbFont);
-	m_dbLabel->setStyleSheet(
-		"color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 3px;");
+	consoleStyleLabel(m_dbLabel, dbFont,
+			  "color: #c8d0dc; background: #101216; border: 1px solid #232831; border-radius: 3px; padding: 2px 3px;");
 	dbLay->addWidget(m_dbLabel);
 	root->addWidget(dbWrap);
 

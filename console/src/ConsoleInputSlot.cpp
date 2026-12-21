@@ -97,7 +97,7 @@ void ConsoleInputSlot::setState(const ConsoleInputState &state)
 	if (state.missing)
 		tip = tr("%1 (not connected)").arg(tip);
 	// Device names are arbitrary text, so keep Qt from reading them as HTML.
-	setToolTip(QStringLiteral("<span>%1</span>").arg(tip.toHtmlEscaped()));
+	setToolTip(QStringLiteral("<span style='white-space:nowrap;'>%1</span>").arg(tip.toHtmlEscaped()));
 	setCursor(state.editable ? Qt::PointingHandCursor : Qt::ArrowCursor);
 	update();
 }

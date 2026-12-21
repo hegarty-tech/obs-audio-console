@@ -4,6 +4,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleAudioDevices.hpp
   src/ConsoleConfig.cpp
   src/ConsoleConfig.hpp
+  src/ConsoleLabelStyle.cpp
+  src/ConsoleLabelStyle.hpp
   src/ConsoleTheme.hpp
   src/ConsoleMidi.cpp
   src/ConsoleMidi.hpp
