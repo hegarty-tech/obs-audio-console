@@ -11,6 +11,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleWidgets.hpp
   src/ConsoleInputRouting.cpp
   src/ConsoleInputRouting.hpp
+  src/ConsoleInputSlot.cpp
+  src/ConsoleInputSlot.hpp
   src/ConsoleInputSource.cpp
   src/ConsoleInputSource.hpp
   src/ConsoleInserts.cpp
