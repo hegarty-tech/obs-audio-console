@@ -1,5 +1,7 @@
 add_library(obs-audio-console MODULE
   src/plugin-main.cpp
+  src/ConsoleAudioDevices.cpp
+  src/ConsoleAudioDevices.hpp
   src/ConsoleConfig.cpp
   src/ConsoleConfig.hpp
   src/ConsoleTheme.hpp
@@ -43,6 +45,7 @@ target_link_libraries(obs-audio-console PRIVATE
 if(APPLE)
   target_link_libraries(obs-audio-console PRIVATE
     "-framework AppKit"
+    "-framework CoreAudio"
     "-framework CoreFoundation"
     "-framework CoreMIDI"
   )
