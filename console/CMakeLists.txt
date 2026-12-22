@@ -9,6 +9,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleTheme.hpp
   src/ConsoleMidi.cpp
   src/ConsoleMidi.hpp
+  src/ConsoleMidiInput.cpp
+  src/ConsoleMidiInput.hpp
   src/ConsoleWidgets.cpp
   src/ConsoleWidgets.hpp
   src/ConsoleInputRouting.cpp

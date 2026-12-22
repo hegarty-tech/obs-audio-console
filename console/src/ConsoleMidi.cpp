@@ -1,6 +1,7 @@
 #include "ConsoleMidi.hpp"
 
 #include "ConsoleConfig.hpp"
+#include "ConsoleMidiInput.hpp"
 
 #include <obs-module.h>
 
@@ -65,7 +66,8 @@ struct ConsoleMidiManager::PlatformData {
 	MIDIClientRef client = 0;
 	MIDIPortRef inputPort = 0;
 	std::vector<MIDIEndpointRef> connectedSources;
-	std::vector<QString> sourceNames;
+	std::vector<QString> sourceNames;    // UI thread only
+	ConsoleMidiSourceNames sharedNames; // outlives each connection; read on CoreMIDI's thread
 #endif
 };
 
@@ -155,75 +157,20 @@ void ConsoleMidiManager::initPlatformMidi()
 		if (!pktList || !readProcRefCon)
 			return;
 		auto *self = static_cast<ConsoleMidiManager *>(readProcRefCon);
-		const uintptr_t srcIdx = reinterpret_cast<uintptr_t>(srcConnRefCon);
-		QString devName;
-		if (srcIdx < self->m_platform->sourceNames.size()) {
-			devName = self->m_platform->sourceNames[srcIdx];
-		}
+		// This runs on CoreMIDI's thread: touch only the immutable name, never m_platform.
+		const QString devName = srcConnRefCon ? *static_cast<const QString *>(srcConnRefCon) : QString();
 
 		const MIDIPacket *packet = &pktList->packet[0];
 		for (UInt32 p = 0; p < pktList->numPackets; ++p) {
-			const Byte *data = packet->data;
-			UInt16 i = 0;
-			while (i < packet->length) {
-				const Byte statusByte = data[i];
-				if ((statusByte & 0x80) == 0) {
-					++i;
-					continue;
-				}
-				const Byte msgType = statusByte & 0xF0;
-				const int channel = statusByte & 0x0F;
-
-				if (msgType == 0xB0 && i + 2 < packet->length) {
-					const int cc = data[i + 1] & 0x7F;
-					const int val = data[i + 2] & 0x7F;
-					const float norm = static_cast<float>(val) / 127.0f;
-					const bool isPress = (val >= 64);
-					QMetaObject::invokeMethod(
-						self,
-						[self, devName, channel, cc, norm, isPress]() {
-							self->handleIncomingMidi(devName,
-										 MidiMessageType::ControlChange,
-										 channel, cc, norm, isPress);
-						},
-						Qt::QueuedConnection);
-					i += 3;
-				} else if (msgType == 0x90 && i + 2 < packet->length) {
-					const int note = data[i + 1] & 0x7F;
-					const int vel = data[i + 2] & 0x7F;
-					if (vel > 0) {
-						const float norm = static_cast<float>(vel) / 127.0f;
-						QMetaObject::invokeMethod(
-							self,
-							[self, devName, channel, note, norm]() {
-								self->handleIncomingMidi(devName,
-											 MidiMessageType::NoteOn,
-											 channel, note, norm, true);
-							},
-							Qt::QueuedConnection);
-					}
-					i += 3;
-				} else if (msgType == 0xE0 && i + 2 < packet->length) {
-					const int lsb = data[i + 1] & 0x7F;
-					const int msb = data[i + 2] & 0x7F;
-					const int raw14 = (msb << 7) | lsb;
-					const float norm = static_cast<float>(raw14) / 16383.0f;
-					QMetaObject::invokeMethod(
-						self,
-						[self, devName, channel, norm]() {
-							self->handleIncomingMidi(devName, MidiMessageType::PitchBend,
-										 channel, 0, norm, true);
-						},
-						Qt::QueuedConnection);
-					i += 3;
-				} else if (msgType == 0x80 || msgType == 0xA0) {
-					i += 3;
-				} else if (msgType == 0xC0 || msgType == 0xD0) {
-					i += 2;
-				} else {
-					++i;
-				}
-			}
+			consoleParseMidi(packet->data, packet->length, [self, &devName](const ConsoleMidiEvent &e) {
+				QMetaObject::invokeMethod(
+					self,
+					[self, devName, e]() {
+						self->handleIncomingMidi(devName, e.type, e.channel, e.number, e.value,
+									 e.press);
+					},
+					Qt::QueuedConnection);
+			});
 			packet = MIDIPacketNext(packet);
 		}
 	};
@@ -255,10 +202,10 @@ void ConsoleMidiManager::reconnectInputs()
 		if (!src)
 			continue;
 		QString name = endpointDisplayName(src);
-		const uintptr_t idx = m_platform->sourceNames.size();
 		m_platform->sourceNames.push_back(name);
 		m_platform->connectedSources.push_back(src);
-		MIDIPortConnectSource(m_platform->inputPort, src, reinterpret_cast<void *>(idx));
+		MIDIPortConnectSource(m_platform->inputPort, src,
+				      const_cast<QString *>(m_platform->sharedNames.intern(name)));
 	}
 }
 

@@ -35,3 +35,6 @@ if(APPLE)
   set_tests_properties(input_menu label_style PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${OBS_QT6_DIR}/plugins/platforms")
 endif()
+
+console_add_test(midi_input "${CONSOLE_SRC}/ConsoleMidiInput.cpp")
+target_link_libraries(test_midi_input PRIVATE Qt6::Core)
