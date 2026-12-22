@@ -11,10 +11,6 @@ on:
 permissions:
   contents: write
 
-env:
-  OBS_VERSION: "33.0.3"
-  OBS_DEPS_VERSION: "2026-10-23"
-
 jobs:
   build-macos:
     runs-on: macos-15
@@ -23,62 +19,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache OBS SDK & Qt6 dependencies
-        id: cache-deps
+      - name: Cache OBS SDK
         uses: actions/cache@v4
         with:
-          path: |
-            .ci-deps/obs-deps
-            .ci-deps/obs-deps-qt6
-            .ci-deps/obs-frameworks
-            .ci-deps/obs-studio
-          key: obs-macos-sdk-${{ env.OBS_VERSION }}-${{ env.OBS_DEPS_VERSION }}-v1
+          path: .obs-sdk
+          key: obs-sdk-${{ hashFiles('scripts/fetch-obs-sdk.sh') }}
 
-      - name: Fetch OBS 33.0.3 headers, universal frameworks, and Qt6 deps
-        if: steps.cache-deps.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          mkdir -p .ci-deps/obs-deps .ci-deps/obs-deps-qt6 .ci-deps/obs-frameworks .ci-deps/obs-config
-
-          # 1. Shallow clone OBS Studio headers at release tag
-          git clone --depth 1 --branch "${OBS_VERSION}" https://github.com/obsproject/obs-studio.git .ci-deps/obs-studio
-
-          # 2. Download prebuilt universal obs-deps & Qt6
-          curl -fL "https://github.com/obsproject/obs-deps/releases/download/${OBS_DEPS_VERSION}/macos-deps-${OBS_DEPS_VERSION}-universal.tar.xz" \
-            | tar -xJf - -C .ci-deps/obs-deps
-          curl -fL "https://github.com/obsproject/obs-deps/releases/download/${OBS_DEPS_VERSION}/macos-deps-qt6-${OBS_DEPS_VERSION}-universal.tar.xz" \
-            | tar -xJf - -C .ci-deps/obs-deps-qt6
-
-          # 3. Extract Apple Silicon & Intel libobs.framework + obs-frontend-api.dylib from official OBS DMGs and lipo into Universal
-          curl -fLo /tmp/obs-arm64.dmg "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-macOS-Apple.dmg"
-          curl -fLo /tmp/obs-x86_64.dmg "https://github.com/obsproject/obs-studio/releases/download/${OBS_VERSION}/OBS-Studio-${OBS_VERSION}-macOS-Intel.dmg"
-
-          hdiutil attach /tmp/obs-arm64.dmg -nobrowse -readonly -mountpoint /tmp/mnt-arm64
-          hdiutil attach /tmp/obs-x86_64.dmg -nobrowse -readonly -mountpoint /tmp/mnt-x86_64
-
-          cp -R /tmp/mnt-arm64/OBS.app/Contents/Frameworks/libobs.framework .ci-deps/obs-frameworks/libobs.framework
-          lipo -create \
-            /tmp/mnt-arm64/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs \
-            /tmp/mnt-x86_64/OBS.app/Contents/Frameworks/libobs.framework/Versions/A/libobs \
-            -output .ci-deps/obs-frameworks/libobs.framework/Versions/A/libobs
-
-          lipo -create \
-            /tmp/mnt-arm64/OBS.app/Contents/Frameworks/obs-frontend-api.dylib \
-            /tmp/mnt-x86_64/OBS.app/Contents/Frameworks/obs-frontend-api.dylib \
-            -output .ci-deps/obs-frameworks/obs-frontend-api.dylib
-
-          hdiutil detach /tmp/mnt-arm64
-          hdiutil detach /tmp/mnt-x86_64
-          rm -f /tmp/obs-arm64.dmg /tmp/obs-x86_64.dmg
-
-      - name: Generate obsconfig.h
-        run: |
-          mkdir -p .ci-deps/obs-config
-          cat > .ci-deps/obs-config/obsconfig.h <<'EOF'
-          #pragma once
-          #define OBS_RELEASE_CANDIDATE 0
-          #define OBS_BETA 0
-          EOF
+      - name: Fetch OBS SDK
+        run: scripts/fetch-obs-sdk.sh
 
       - name: Import Apple Developer ID certificates (when secrets are configured)
         id: signing
@@ -164,12 +112,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="13.0" \
-            -DOBS_SOURCE_DIR="$PWD/.ci-deps/obs-studio" \
-            -DOBS_CONFIG_DIR="$PWD/.ci-deps/obs-config" \
-            -DOBS_DEPS_DIR="$PWD/.ci-deps/obs-deps" \
-            -DOBS_QT6_DIR="$PWD/.ci-deps/obs-deps-qt6" \
-            -DLIBOBS_FRAMEWORK="$PWD/.ci-deps/obs-frameworks/libobs.framework" \
-            -DOBS_FRONTEND_API_LIB="$PWD/.ci-deps/obs-frameworks/obs-frontend-api.dylib" \
             -DCODESIGN_IDENTITY="${{ steps.signing.outputs.identity }}"
 
           cmake --build build -j

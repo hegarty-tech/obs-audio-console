@@ -93,18 +93,22 @@ Click the **gear icon** in the top-right corner to adjust:
 
 ## Building from Source (macOS)
 
-Requires Xcode Command Line Tools, CMake 3.24+, and a local OBS Studio 33.x build tree:
+Requires Xcode Command Line Tools and CMake 3.24+. You don't need to build OBS: the first script downloads OBS 33's headers and libraries, plus the matching Qt 6, into `.obs-sdk` (about 520 MB).
 
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DOBS_SOURCE_DIR=/path/to/obs-studio \
-  -DOBS_BUILD_DIR=/path/to/obs-studio/build_macos \
-  -DOBS_DEPS_DIR=/path/to/obs-studio/.deps/obs-deps-2026-10-23-universal \
-  -DOBS_QT6_DIR=/path/to/obs-studio/.deps/obs-deps-qt6-2026-10-23-universal
-
+scripts/fetch-obs-sdk.sh
+cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
+ctest --test-dir build
+```
+
+To install both plugins into your OBS plugins folder, quit OBS and run:
+
+```bash
 cmake --build build --target install-local
 ```
+
+To build against your own OBS build instead of the official release, run the same script and add `-DOBS_BUILD_DIR=/path/to/obs-studio/build_macos` to the first `cmake` command.
 
 ---
 
