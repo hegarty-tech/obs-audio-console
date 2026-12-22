@@ -120,6 +120,9 @@ jobs:
           lipo -info build/console/obs-audio-console.plugin/Contents/MacOS/obs-audio-console
           lipo -info build/audiounit/mac-audiounit.plugin/Contents/MacOS/mac-audiounit
 
+      - name: Run Tests
+        run: ctest --test-dir build --output-on-failure --no-tests=error --timeout 60
+
       - name: Package Release Archive & Branded macOS .pkg Installer
         id: package
         run: |
