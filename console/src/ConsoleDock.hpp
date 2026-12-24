@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConsoleTheme.hpp"
+#include "ConsoleTrackLevel.hpp"
 
 #include <obs.hpp>
 #include <obs-frontend-api.h>
@@ -66,8 +67,8 @@ private:
 	void handleMasterMuteToggled(bool muted);
 	void handleBusMuteToggled(int trackIdx, bool muted);
 	void refreshBusStrips();
-	void handleVcaGainChanged(float vcaMul);
-	void handleVcaBalanceChanged(float vcaBal);
+	void applyMainLevel();
+	void saveMain();
 
 	void attachWindowLevelFix();
 
@@ -80,10 +81,9 @@ private:
 	std::unordered_map<QString, bool> m_preSoloMute;
 	std::unordered_map<QString, bool> m_preMasterMute;
 
-	// VCA Master state
-	float m_vcaGain = 1.0f;
-	std::unordered_map<QString, float> m_vcaBaseVolume;
-	bool m_vcaActive = false;
+	ConsoleLevel m_mainLevel;
+	QTimer m_mainSaveTimer;
+	bool m_sourcesReady = false; // false while OBS loads a scene collection
 
 	std::vector<OBSSignal> m_obsSignals;
 	QTimer m_layoutTimer;

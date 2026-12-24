@@ -26,9 +26,11 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 
-ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts, QWidget *parent)
+ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts,
+					 const ConsoleLevel &mainLevel, QWidget *parent)
 	: QFrame(parent),
 	  m_weakSource(OBSGetWeakRef(source)),
+	  m_level(source, mainLevel),
 	  m_obsFader(obs_fader_create(OBS_FADER_LOG)),
 	  m_uuid(QString::fromUtf8(obs_source_get_uuid(source))),
 	  m_sourceName(QString::fromUtf8(obs_source_get_name(source))),
@@ -79,10 +81,9 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 
 	// 2. Compact Pan section
 	m_panKnob = new ConsolePanKnob(this);
-	m_panKnob->setBalance(obs_source_get_balance_value(source));
 	connect(m_panKnob, &ConsolePanKnob::balanceChanged, this, [this](float bal) {
-		if (OBSSource src = OBSGetStrongRef(m_weakSource))
-			obs_source_set_balance_value(src, bal);
+		m_level.setOwnBalance(bal);
+		showLevel();
 	});
 	root->addWidget(m_panKnob);
 
@@ -93,12 +94,11 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 	bayLay->setContentsMargins(4, 8, 4, 6);
 	bayLay->setSpacing(3);
 
-	obs_fader_attach_source(m_obsFader, source);
-	obs_fader_add_callback(m_obsFader, obsVolumeChanged, this);
-
 	m_fader = new ConsoleFader(m_obsFader, bay);
-	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
-	connect(m_fader, &ConsoleFader::deflectionChanged, this, [this](float) { updateDbText(); });
+	connect(m_fader, &ConsoleFader::deflectionChanged, this, [this](float) {
+		m_level.setOwnVolume(obs_fader_get_mul(m_obsFader));
+		showLevel();
+	});
 
 	m_meter = new ConsoleMeter(source, bay);
 
@@ -121,7 +121,7 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 			obs_source_set_muted(src, checked);
 	});
 	connect(m_soloBtn, &QAbstractButton::clicked, this, [this](bool checked) {
-		m_soloed = checked;
+		setSoloChecked(checked);
 		emit soloToggled(m_uuid, checked);
 	});
 	connect(m_monBtn, &QAbstractButton::clicked, this, [this](bool checked) {
@@ -203,6 +203,8 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 
 	// OBS signals
 	signal_handler_t *sh = obs_source_get_signal_handler(source);
+	m_signals.emplace_back(sh, "volume", obsVolumeChanged, this);
+	m_signals.emplace_back(sh, "audio_balance", obsBalanceChanged, this);
 	m_signals.emplace_back(sh, "mute", obsMutedChanged, this);
 	m_signals.emplace_back(sh, "monitor", obsMonitoringChanged, this);
 	m_signals.emplace_back(sh, "audio_mixers", obsMixersChanged, this);
@@ -258,12 +260,12 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 			switch (target) {
 			case ConsoleMidiTarget::Fader:
 				obs_fader_set_deflection(m_obsFader, norm);
-				m_fader->setDeflection(norm);
-				updateDbText();
+				m_level.setOwnVolume(obs_fader_get_mul(m_obsFader));
+				showLevel();
 				break;
 			case ConsoleMidiTarget::Pan:
-				obs_source_set_balance_value(src, norm);
-				m_panKnob->setBalance(norm);
+				m_level.setOwnBalance(norm);
+				showLevel();
 				break;
 			case ConsoleMidiTarget::Mute:
 				obs_source_set_muted(src, !obs_source_muted(src));
@@ -291,20 +293,52 @@ ConsoleChannelStrip::ConsoleChannelStrip(obs_source_t *source, const ConsoleOpti
 
 ConsoleChannelStrip::~ConsoleChannelStrip()
 {
-	obs_fader_remove_callback(m_obsFader, obsVolumeChanged, this);
 	m_signals.clear();
 }
 
-void ConsoleChannelStrip::obsVolumeChanged(void *param, float)
+void ConsoleChannelStrip::obsVolumeChanged(void *data, calldata_t *params)
 {
-	auto *self = static_cast<ConsoleChannelStrip *>(param);
+	if (ConsoleTrackLevel::isApplying())
+		return;
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	const float volume = static_cast<float>(calldata_float(params, "volume"));
 	QMetaObject::invokeMethod(
 		self,
-		[self]() {
-			self->m_fader->setDeflection(obs_fader_get_deflection(self->m_obsFader));
-			self->updateDbText();
+		[self, volume]() {
+			self->m_level.volumeChangedElsewhere(volume);
+			self->showLevel();
 		},
 		Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::obsBalanceChanged(void *data, calldata_t *params)
+{
+	if (ConsoleTrackLevel::isApplying())
+		return;
+	auto *self = static_cast<ConsoleChannelStrip *>(data);
+	const float balance = static_cast<float>(calldata_float(params, "balance"));
+	QMetaObject::invokeMethod(
+		self,
+		[self, balance]() {
+			self->m_level.balanceChangedElsewhere(balance);
+			self->showLevel();
+		},
+		Qt::QueuedConnection);
+}
+
+void ConsoleChannelStrip::setMainLevel(const ConsoleLevel &mainLevel)
+{
+	m_level.setMain(mainLevel);
+	m_meter->setTrackLevel(m_level.own(), m_level.applied());
+}
+
+void ConsoleChannelStrip::showLevel()
+{
+	obs_fader_set_mul(m_obsFader, m_level.own().volume);
+	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
+	m_panKnob->setBalance(m_level.own().balance);
+	m_meter->setTrackLevel(m_level.own(), m_level.applied());
+	updateDbText();
 }
 
 void ConsoleChannelStrip::obsMutedChanged(void *data, calldata_t *)
@@ -371,10 +405,12 @@ void ConsoleChannelStrip::syncFromSource()
 	m_monitoring = obs_source_get_monitoring_enabled(src);
 	m_muteBtn->setChecked(m_muted);
 	m_monBtn->setChecked(m_monitoring);
+	auto *midi = ConsoleMidiManager::instance();
+	midi->setControlState(m_uuid, ConsoleMidiTarget::Mute, m_muted);
+	midi->setControlState(m_uuid, ConsoleMidiTarget::Solo, m_soloed);
+	midi->setControlState(m_uuid, ConsoleMidiTarget::Monitor, m_monitoring);
 	m_meter->setMuted(m_trackDisabled || (m_muted && !m_monitoring));
-	m_panKnob->setBalance(obs_source_get_balance_value(src));
 	m_panKnob->setReadOnly(m_trackDisabled);
-	m_fader->setDeflection(obs_fader_get_deflection(m_obsFader));
 	m_fader->setLocked(m_trackDisabled);
 	m_muteBtn->setEnabled(!m_trackDisabled);
 	m_soloBtn->setEnabled(!m_trackDisabled);
@@ -399,7 +435,7 @@ void ConsoleChannelStrip::syncFromSource()
 		}
 	}
 
-	updateDbText();
+	showLevel();
 	update();
 }
 
@@ -438,7 +474,7 @@ bool ConsoleChannelStrip::isTrackHidden() const
 
 void ConsoleChannelStrip::updateDbText()
 {
-	float db = obs_fader_get_db(m_obsFader);
+	const float db = obs_mul_to_db(m_level.own().volume);
 	m_dbLabel->setText(db < -96.0f ? QStringLiteral("-∞ dB") : QString::number(db, 'f', 1).append(" dB"));
 }
 
@@ -486,6 +522,7 @@ void ConsoleChannelStrip::setSoloChecked(bool solo)
 	m_soloed = solo;
 	QSignalBlocker b(m_soloBtn);
 	m_soloBtn->setChecked(solo);
+	ConsoleMidiManager::instance()->setControlState(m_uuid, ConsoleMidiTarget::Solo, solo);
 }
 
 void ConsoleChannelStrip::setDraggingHighlight(bool dragging)

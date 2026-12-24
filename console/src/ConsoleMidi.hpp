@@ -4,8 +4,11 @@
 #include <QString>
 #include <QStringList>
 
+#include <memory>
 #include <optional>
 #include <vector>
+
+class ConsoleMidiFeedback;
 
 enum class MidiMessageType : int {
 	ControlChange = 0, // 0xB0 (7-bit CC 0..127)
@@ -30,6 +33,9 @@ struct ConsoleMidiBinding {
 	int channel = 0; // 0..15 (displayed as Ch 1..16)
 	int number = 0;  // CC or Note number (0 for PitchBend)
 
+	QString device; // where it was learned; lights are sent there when no device is selected
+
+	bool isButton() const { return target != ConsoleMidiTarget::Fader && target != ConsoleMidiTarget::Pan; }
 	QString displayLabel() const;
 	bool matchesMessage(MidiMessageType t, int ch, int num) const;
 };
@@ -59,6 +65,11 @@ public:
 	void clearAllBindings();
 	int bindingCount() const { return static_cast<int>(m_bindings.size()); }
 
+	/* Shows a button's state on the controller it is mapped to. */
+	void setControlState(const QString &sourceUuid, ConsoleMidiTarget target, bool on);
+	void clearControlStates(const QString &sourceUuid);
+	void clearAllControlStates();
+
 	static QString targetName(ConsoleMidiTarget target);
 
 signals:
@@ -74,6 +85,8 @@ private:
 	void initPlatformMidi();
 	void shutdownPlatformMidi();
 	void reconnectInputs();
+	void sendToDevice(const QString &deviceName, const uint8_t *data, size_t length);
+	void unlight(const ConsoleMidiBinding &binding);
 
 	void handleIncomingMidi(QString deviceName, MidiMessageType type, int channel, int number, float normalized,
 				bool isPress);
@@ -84,6 +97,7 @@ private:
 	QString m_selectedDevice;
 	int m_selectedChannel = -1;
 	std::vector<ConsoleMidiBinding> m_bindings;
+	std::unique_ptr<ConsoleMidiFeedback> m_feedback;
 
 	bool m_learning = false;
 	QString m_learnUuid;

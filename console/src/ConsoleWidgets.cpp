@@ -554,18 +554,48 @@ ConsoleMeter::~ConsoleMeter()
 }
 
 void ConsoleMeter::obsVolMeterChanged(void *data, const float[MAX_AUDIO_CHANNELS],
-				      const float peak[MAX_AUDIO_CHANNELS], const float[MAX_AUDIO_CHANNELS])
+				      const float peak[MAX_AUDIO_CHANNELS], const float inputPeak[MAX_AUDIO_CHANNELS])
 {
 	auto *meter = static_cast<ConsoleMeter *>(data);
 	QMutexLocker lock(&meter->m_mutex);
 	float l = peak[0];
 	float r = peak[1];
+	// peak includes Main, so work from the level before the fader. A silent peak with Main up means
+	// push-to-talk or push-to-mute is holding the source closed.
+	if (meter->m_mainSilent || std::isfinite(l))
+		l = inputPeak[0] + meter->m_nextGainDb[0];
+	if (meter->m_mainSilent || std::isfinite(r))
+		r = inputPeak[1] + meter->m_nextGainDb[1];
+	if (meter->m_sideLost[0])
+		l = r;
+	else if (meter->m_sideLost[1])
+		r = l;
+	meter->m_nextGainDb = meter->m_trackGainDb;
 	// Mono sources put audio only in channel 0; mirror to right bar if ch1 is silent -inf
 	if (!std::isfinite(r) || r <= -192.0f)
 		r = l;
 	meter->m_currentPeakL = l;
 	meter->m_currentPeakR = r;
 	meter->m_lastUpdateNs = os_gettime_ns();
+}
+
+void ConsoleMeter::setTrackLevel(const ConsoleLevel &own, const ConsoleLevel &applied)
+{
+	const auto ownGain = consoleBalanceGains(own.balance);
+	const auto appliedGain = consoleBalanceGains(applied.balance);
+
+	QMutexLocker lock(&m_mutex);
+	m_mainSilent = applied.volume <= 0.0f && own.volume > 0.0f;
+	for (int i = 0; i < 2; ++i) {
+		// Main panned hard over leaves nothing to measure on the far side; mirror the near side.
+		m_sideLost[i] = appliedGain[i] < 0.01f && ownGain[i] >= 0.01f;
+		const float panGain = appliedGain[i] < 0.01f ? 1.0f : ownGain[i] / appliedGain[i];
+		const float gainDb = obs_mul_to_db(own.volume * panGain);
+		// OBS's peak meter still holds a few samples from before a pan change. Use the lower gain
+		// for them, or a pan jump reads too high and lights CLIP.
+		m_nextGainDb[i] = std::min(m_nextGainDb[i], gainDb);
+		m_trackGainDb[i] = gainDb;
+	}
 }
 
 void ConsoleMeter::setManualPeakDb(float leftDb, float rightDb)
@@ -1319,6 +1349,7 @@ void ConsoleMainStrip::setMasterMuted(bool muted)
 {
 	m_muteBtn->setChecked(muted);
 	m_meter->setMuted(muted);
+	ConsoleMidiManager::instance()->setControlState(QStringLiteral("__console_main_out__"), ConsoleMidiTarget::Mute, muted);
 }
 
 void ConsoleMainStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
@@ -1992,6 +2023,7 @@ void ConsoleBusStrip::setHeightMode(bool collapsedInserts, bool ultraShort)
 
 void ConsoleBusStrip::setBusMuted(bool muted)
 {
+	ConsoleMidiManager::instance()->setControlState(QStringLiteral("__console_bus_track_%1__").arg(m_trackIdx + 1), ConsoleMidiTarget::Mute, muted);
 	m_busMuted = muted;
 	if (m_muteBtn)
 		m_muteBtn->setChecked(muted);

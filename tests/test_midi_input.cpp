@@ -31,10 +31,19 @@ static void reads_messages()
 
 static void skips_other_messages()
 {
-	// note off, zero-velocity note on, program change, clock, then a control change
-	const auto events = parse({0x80, 60, 0, 0x90, 60, 0, 0xC0, 5, 0xF8, 0xB0, 1, 64});
+	// aftertouch, program change, clock, then a control change
+	const auto events = parse({0xA0, 60, 9, 0xC0, 5, 0xF8, 0xB0, 1, 64});
 	CHECK(events.size() == 1);
 	CHECK(events.size() == 1 && events[0].number == 1 && events[0].press);
+}
+
+static void reports_released_notes()
+{
+	for (const auto &events : {parse({0x81, 60, 64}), parse({0x91, 60, 0})}) {
+		CHECK(events.size() == 1);
+		CHECK(events.size() == 1 && events[0].type == MidiMessageType::NoteOn && events[0].channel == 1 &&
+		      events[0].number == 60 && events[0].value == 0.0f && !events[0].press);
+	}
 }
 
 static void ignores_truncated_messages()
@@ -52,7 +61,7 @@ static void finishes_longest_packet()
 {
 	std::vector<uint8_t> bytes(65535, 0);
 	for (size_t i = 1; i < bytes.size(); i += 3)
-		bytes[i] = 0x80;
+		bytes[i] = 0xA0;
 	alarm(5);
 	CHECK(parse(bytes).empty());
 	alarm(0);
@@ -72,6 +81,7 @@ int main()
 {
 	reads_messages();
 	skips_other_messages();
+	reports_released_notes();
 	ignores_truncated_messages();
 	names_stay_put();
 	finishes_longest_packet();

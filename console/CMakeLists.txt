@@ -9,6 +9,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleTheme.hpp
   src/ConsoleMidi.cpp
   src/ConsoleMidi.hpp
+  src/ConsoleMidiFeedback.cpp
+  src/ConsoleMidiFeedback.hpp
   src/ConsoleMidiInput.cpp
   src/ConsoleMidiInput.hpp
   src/ConsoleWidgets.cpp
@@ -19,6 +21,8 @@ add_library(obs-audio-console MODULE
   src/ConsoleInputSlot.hpp
   src/ConsoleInputSource.cpp
   src/ConsoleInputSource.hpp
+  src/ConsoleTrackLevel.cpp
+  src/ConsoleTrackLevel.hpp
   src/ConsoleInserts.cpp
   src/ConsoleInserts.hpp
   src/ConsoleChannelStrip.cpp

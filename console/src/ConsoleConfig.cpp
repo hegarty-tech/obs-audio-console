@@ -25,6 +25,8 @@ ConsoleConfig &ConsoleConfig::instance()
 
 QString ConsoleConfig::configFilePath() const
 {
+	if (!obs_current_module())
+		return {};
 	char *path = obs_module_config_path("config.json");
 	if (!path)
 		return {};
@@ -115,6 +117,23 @@ void ConsoleConfig::setTrackOrder(const std::vector<QString> &order)
 	for (const QString &u : order)
 		arr.append(u);
 	m_root["trackOrder"] = arr;
+	save();
+}
+
+float ConsoleConfig::mainDeflection() const
+{
+	return std::clamp(static_cast<float>(m_root.value("mainDeflection").toDouble(1.0)), 0.0f, 1.0f);
+}
+
+float ConsoleConfig::mainBalance() const
+{
+	return std::clamp(static_cast<float>(m_root.value("mainBalance").toDouble(0.5)), 0.0f, 1.0f);
+}
+
+void ConsoleConfig::setMain(float deflection, float balance)
+{
+	m_root["mainDeflection"] = deflection;
+	m_root["mainBalance"] = balance;
 	save();
 }
 

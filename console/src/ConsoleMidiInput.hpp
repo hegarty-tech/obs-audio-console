@@ -15,7 +15,8 @@ struct ConsoleMidiEvent {
 	bool press = false;
 };
 
-/* Reads the control changes, note-ons and pitch bends in one MIDI packet, skipping everything else. */
+/* Reads the control changes, notes and pitch bends in one MIDI packet, skipping everything else.
+ * A released note is reported as NoteOn with value 0. */
 void consoleParseMidi(const uint8_t *data, size_t length, const std::function<void(const ConsoleMidiEvent &)> &emitEvent);
 
 /* Device names handed to CoreMIDI, whose thread may read one while devices are being reconnected.

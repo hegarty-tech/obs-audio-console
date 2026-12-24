@@ -20,13 +20,16 @@ void consoleParseMidi(const uint8_t *data, size_t length, const std::function<vo
 			i += 3;
 		} else if (message == 0x90 && complete) {
 			const int velocity = data[i + 2] & 0x7F;
-			if (velocity > 0) // zero velocity means note off
-				emitEvent({MidiMessageType::NoteOn, channel, data[i + 1] & 0x7F,
-					   static_cast<float>(velocity) / 127.0f, true});
+			// zero velocity means note off
+			emitEvent({MidiMessageType::NoteOn, channel, data[i + 1] & 0x7F,
+				   static_cast<float>(velocity) / 127.0f, velocity > 0});
 			i += 3;
 		} else if (message == 0xE0 && complete) {
 			const int value = ((data[i + 2] & 0x7F) << 7) | (data[i + 1] & 0x7F);
 			emitEvent({MidiMessageType::PitchBend, channel, 0, static_cast<float>(value) / 16383.0f, true});
+			i += 3;
+		} else if (message == 0x80 && complete) {
+			emitEvent({MidiMessageType::NoteOn, channel, data[i + 1] & 0x7F, 0.0f, false});
 			i += 3;
 		} else if (message == 0x80 || message == 0xA0) {
 			i += 3;

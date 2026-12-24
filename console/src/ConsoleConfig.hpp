@@ -21,6 +21,11 @@ public:
 	std::vector<QString> trackOrder() const;
 	void setTrackOrder(const std::vector<QString> &order);
 
+	/* Main fader position and pan, both 0..1. */
+	float mainDeflection() const;
+	float mainBalance() const;
+	void setMain(float deflection, float balance);
+
 	QString midiDevice() const;
 	void setMidiDevice(const QString &dev);
 

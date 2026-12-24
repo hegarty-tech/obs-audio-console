@@ -45,7 +45,7 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 - **Pan:** Drag the **PAN** knob vertically to balance Left/Right. Hold **Shift** for fine control, or **double-click** to return to Center (`C`).
 - **Mute / Solo / Monitor:** Click **M** to mute, **S** to solo one or more tracks, and **MON** to toggle audio monitoring.
 - **Peak / Clip Reset:** Click the numeric peak readout at the top of any meter to clear `CLIP` and reset the peak hold.
-- **Main Out:** The pinned strip on the far right meters your main mix (Track 1) and acts as a VCA master—pulling the Main fader scales all active tracks together, and **MUTE ALL** silences the whole mix at once.
+- **Main Out:** The pinned strip on the far right meters your main mix (Track 1) and controls its overall level and balance. Moving the Main fader or pan leaves every input's fader, pan and meter where you set them, and Main's position is remembered between sessions. **MUTE ALL** silences the whole mix at once. OBS has no master volume, so its own Audio Mixer shows each source with Main's change included; return Main to `0.0 dB` and center before removing the plugin.
 
 ### Multi-Track Bus Strips & Sends (OBS Tracks 1–6)
 - **Per-Channel `SEND ▾` Button:** Click **`SEND ▾`** on any channel strip to open a color-mapped popup for OBS Audio Tracks 1–6 and toggle which mixes that source feeds (Stream, Twitch VOD, or multi-track recording stems). The six mini colored dashes on the button show active sends at a glance.
@@ -79,6 +79,8 @@ A DAW-style audio mixer dock and native macOS Audio Unit (AUv2/AUv3) filter for 
 2. *(Optional)* Click the **gear icon** in the top-right corner to pick a specific **MIDI Device** and **MIDI Channel** (defaults to all devices and all channels).
 3. **Right-click** any fader, pan knob, **M / S / MON** button, **Main Out** or **Bus Track Mute** button, or **insert slot** and choose **MIDI Learn…**.
 4. Move the fader/knob or press the button on your MIDI controller to link it.
+
+**Button lights:** a mapped **M / S / MON**, **Main Out** or **Bus Track Mute** button gets its own message sent back (127 = on, 0 = off), so the light on the controller follows the console even when you click with the mouse. This works with any controller whose buttons light up from their own CC or note message; some need their own lighting commands and stay unlit, though their buttons still work. Set buttons to **Momentary**, not Toggle: the console does the toggling, and a Toggle button needs two presses each time.
 
 Supports standard MIDI CC (faders, knobs, buttons), 14-bit Pitch Bend (high-resolution DAW faders), and Note On (pads/buttons). Right-click any mapped control to clear its binding, or use **Clear All** in the gear menu.
 

@@ -1,6 +1,7 @@
 #include "ConsoleMidi.hpp"
 
 #include "ConsoleConfig.hpp"
+#include "ConsoleMidiFeedback.hpp"
 #include "ConsoleMidiInput.hpp"
 
 #include <obs-module.h>
@@ -9,13 +10,21 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QTimer>
 
 #include <algorithm>
+#include <chrono>
 
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMIDI/CoreMIDI.h>
 #endif
+
+static int64_t nowMs()
+{
+	using namespace std::chrono;
+	return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 QString ConsoleMidiBinding::displayLabel() const
 {
@@ -65,8 +74,10 @@ struct ConsoleMidiManager::PlatformData {
 #ifdef __APPLE__
 	MIDIClientRef client = 0;
 	MIDIPortRef inputPort = 0;
+	MIDIPortRef outputPort = 0;
 	std::vector<MIDIEndpointRef> connectedSources;
-	std::vector<QString> sourceNames;    // UI thread only
+	std::vector<QString> sourceNames;           // UI thread only
+	std::vector<MIDIEndpointRef> destinations; // the output beside each source, or 0
 	ConsoleMidiSourceNames sharedNames; // outlives each connection; read on CoreMIDI's thread
 #endif
 };
@@ -82,6 +93,10 @@ ConsoleMidiManager *ConsoleMidiManager::instance()
 
 ConsoleMidiManager::ConsoleMidiManager(QObject *parent) : QObject(parent), m_platform(new PlatformData())
 {
+	m_feedback = std::make_unique<ConsoleMidiFeedback>(
+		m_bindings, [this](const ConsoleMidiBinding &b, const std::array<uint8_t, 3> &data) {
+			sendToDevice(m_selectedDevice.isEmpty() ? b.device : m_selectedDevice, data.data(), data.size());
+		});
 	loadFromConfig();
 	initPlatformMidi();
 }
@@ -125,6 +140,20 @@ QString endpointDisplayName(MIDIEndpointRef ep)
 			return res;
 	}
 	return QStringLiteral("MIDI Device");
+}
+
+/* A controller's input and output are separate endpoints of one entity, often with different names. */
+MIDIEndpointRef destinationFor(MIDIEndpointRef source)
+{
+	MIDIEntityRef entity = 0;
+	if (MIDIEndpointGetEntity(source, &entity) != noErr || !entity)
+		return 0;
+	const ItemCount sources = MIDIEntityGetNumberOfSources(entity);
+	for (ItemCount i = 0; i < sources; ++i) {
+		if (MIDIEntityGetSource(entity, i) == source && i < MIDIEntityGetNumberOfDestinations(entity))
+			return MIDIEntityGetDestination(entity, i);
+	}
+	return 0;
 }
 
 } // namespace
@@ -182,7 +211,25 @@ void ConsoleMidiManager::initPlatformMidi()
 		return;
 	}
 
+	status = MIDIOutputPortCreate(m_platform->client, CFSTR("OBS Audio Console Output"), &m_platform->outputPort);
+	if (status != noErr)
+		blog(LOG_WARNING, "[obs-audio-console] MIDIOutputPortCreate failed: %d", (int)status);
+
 	reconnectInputs();
+}
+
+void ConsoleMidiManager::sendToDevice(const QString &deviceName, const uint8_t *data, size_t length)
+{
+	if (!m_platform || !m_platform->outputPort || deviceName.isEmpty())
+		return;
+	for (size_t i = 0; i < m_platform->sourceNames.size(); ++i) {
+		if (m_platform->sourceNames[i] != deviceName || !m_platform->destinations[i])
+			continue;
+		MIDIPacketList list;
+		MIDIPacket *packet = MIDIPacketListInit(&list);
+		if (MIDIPacketListAdd(&list, sizeof(list), packet, 0, length, data))
+			MIDISend(m_platform->outputPort, m_platform->destinations[i], &list);
+	}
 }
 
 void ConsoleMidiManager::reconnectInputs()
@@ -195,6 +242,7 @@ void ConsoleMidiManager::reconnectInputs()
 	}
 	m_platform->connectedSources.clear();
 	m_platform->sourceNames.clear();
+	m_platform->destinations.clear();
 
 	const ItemCount count = MIDIGetNumberOfSources();
 	for (ItemCount i = 0; i < count; ++i) {
@@ -204,9 +252,14 @@ void ConsoleMidiManager::reconnectInputs()
 		QString name = endpointDisplayName(src);
 		m_platform->sourceNames.push_back(name);
 		m_platform->connectedSources.push_back(src);
+		m_platform->destinations.push_back(destinationFor(src));
 		MIDIPortConnectSource(m_platform->inputPort, src,
 				      const_cast<QString *>(m_platform->sharedNames.intern(name)));
 	}
+
+	// A controller that was just plugged in starts dark and may need a moment before it listens
+	m_feedback->resendAll(nowMs());
+	QTimer::singleShot(1000, this, [this]() { m_feedback->resendAll(nowMs()); });
 }
 
 void ConsoleMidiManager::shutdownPlatformMidi()
@@ -220,6 +273,10 @@ void ConsoleMidiManager::shutdownPlatformMidi()
 		m_platform->connectedSources.clear();
 		MIDIPortDispose(m_platform->inputPort);
 		m_platform->inputPort = 0;
+	}
+	if (m_platform->outputPort) {
+		MIDIPortDispose(m_platform->outputPort);
+		m_platform->outputPort = 0;
 	}
 	if (m_platform->client) {
 		MIDIClientDispose(m_platform->client);
@@ -242,6 +299,7 @@ QStringList ConsoleMidiManager::availableInputDevices() const
 void ConsoleMidiManager::initPlatformMidi() {}
 void ConsoleMidiManager::reconnectInputs() {}
 void ConsoleMidiManager::shutdownPlatformMidi() {}
+void ConsoleMidiManager::sendToDevice(const QString &, const uint8_t *, size_t) {}
 QStringList ConsoleMidiManager::availableInputDevices() const
 {
 	return {};
@@ -254,6 +312,7 @@ void ConsoleMidiManager::setSelectedDevice(const QString &deviceName)
 		return;
 	m_selectedDevice = deviceName;
 	saveToConfig();
+	m_feedback->resendAll(nowMs());
 	emit devicesChanged();
 }
 
@@ -304,10 +363,12 @@ std::optional<ConsoleMidiBinding> ConsoleMidiManager::bindingFor(const QString &
 
 void ConsoleMidiManager::clearBinding(const QString &sourceUuid, ConsoleMidiTarget target)
 {
+	const auto binding = bindingFor(sourceUuid, target);
 	auto it = std::remove_if(m_bindings.begin(), m_bindings.end(), [&](const ConsoleMidiBinding &b) {
 		return b.sourceUuid == sourceUuid && b.target == target;
 	});
 	if (it != m_bindings.end()) {
+		unlight(*binding);
 		m_bindings.erase(it, m_bindings.end());
 		saveToConfig();
 		emit bindingsChanged();
@@ -318,9 +379,31 @@ void ConsoleMidiManager::clearAllBindings()
 {
 	if (m_bindings.empty())
 		return;
+	for (const auto &b : m_bindings)
+		unlight(b);
 	m_bindings.clear();
 	saveToConfig();
 	emit bindingsChanged();
+}
+
+void ConsoleMidiManager::unlight(const ConsoleMidiBinding &binding)
+{
+	m_feedback->turnOff(binding);
+}
+
+void ConsoleMidiManager::setControlState(const QString &sourceUuid, ConsoleMidiTarget target, bool on)
+{
+	m_feedback->setState(sourceUuid, target, on, nowMs());
+}
+
+void ConsoleMidiManager::clearControlStates(const QString &sourceUuid)
+{
+	m_feedback->clear(sourceUuid);
+}
+
+void ConsoleMidiManager::clearAllControlStates()
+{
+	m_feedback->clearAll();
 }
 
 void ConsoleMidiManager::handleIncomingMidi(QString deviceName, MidiMessageType type, int channel, int number,
@@ -333,9 +416,17 @@ void ConsoleMidiManager::handleIncomingMidi(QString deviceName, MidiMessageType 
 		return;
 	}
 
+	if (m_feedback->isEcho(type, channel, number, isPress, nowMs()))
+		return;
+
 	emit midiActivity();
 
+	const bool noteReleased = type == MidiMessageType::NoteOn && !isPress;
 	if (m_learning) {
+		if (noteReleased)
+			return;
+		if (const auto old = bindingFor(m_learnUuid, m_learnTarget))
+			unlight(*old);
 		m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(),
 						[&](const ConsoleMidiBinding &b) {
 							return (b.sourceUuid == m_learnUuid &&
@@ -350,7 +441,9 @@ void ConsoleMidiManager::handleIncomingMidi(QString deviceName, MidiMessageType 
 		binding.type = type;
 		binding.channel = channel;
 		binding.number = number;
+		binding.device = deviceName;
 		m_bindings.push_back(binding);
+		m_feedback->resend(binding, nowMs());
 
 		const QString learnedUuid = m_learnUuid;
 		const ConsoleMidiTarget learnedTarget = m_learnTarget;
@@ -363,18 +456,19 @@ void ConsoleMidiManager::handleIncomingMidi(QString deviceName, MidiMessageType 
 		return;
 	}
 
-	for (const auto &b : m_bindings) {
+	for (auto &b : m_bindings) {
 		if (!b.matchesMessage(type, channel, number))
 			continue;
-		const bool isButtonTarget = (b.target == ConsoleMidiTarget::Mute || b.target == ConsoleMidiTarget::Solo ||
-					     b.target == ConsoleMidiTarget::Monitor ||
-					     b.target == ConsoleMidiTarget::PluginOpen ||
-					     b.target == ConsoleMidiTarget::PluginBypass);
-		if (isButtonTarget) {
+		if (b.device.isEmpty())
+			b.device = deviceName; // mapped before devices were remembered
+		if (b.isButton()) {
 			if (isPress) {
 				emit controlMappedValue(b.sourceUuid, b.target, normalized, true);
+			} else {
+				// Momentary buttons turn their own light off when released
+				m_feedback->resend(b, nowMs());
 			}
-		} else {
+		} else if (!noteReleased) {
 			emit controlMappedValue(b.sourceUuid, b.target, normalized, false);
 		}
 	}
@@ -398,6 +492,7 @@ void ConsoleMidiManager::loadFromConfig()
 		b.type = static_cast<MidiMessageType>(o.value("type").toInt());
 		b.channel = o.value("ch").toInt();
 		b.number = o.value("num").toInt();
+		b.device = o.value("dev").toString();
 		if (!b.sourceUuid.isEmpty())
 			m_bindings.push_back(b);
 	}
@@ -417,6 +512,8 @@ void ConsoleMidiManager::saveToConfig()
 		o["type"] = static_cast<int>(b.type);
 		o["ch"] = b.channel;
 		o["num"] = b.number;
+		if (!b.device.isEmpty())
+			o["dev"] = b.device;
 		arr.append(o);
 	}
 	cfg.setMidiMappings(arr);

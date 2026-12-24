@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ConsoleTheme.hpp"
+#include "ConsoleTrackLevel.hpp"
 
 #include <obs.hpp>
 
@@ -121,6 +122,8 @@ public:
 	void setDecayRate(qreal rate);
 	void setPeakMeterType(enum obs_peak_meter_type type);
 	void setManualPeakDb(float leftDb, float rightDb);
+	/* Show the source at the track's own level, as if Main were at 0 dB and center. */
+	void setTrackLevel(const ConsoleLevel &own, const ConsoleLevel &applied);
 	float currentPeakDb() const { return std::max(m_currentPeakL, m_currentPeakR); }
 	void resetClip();
 
@@ -145,6 +148,10 @@ private:
 	float m_currentPeakL = -60.0f;
 	float m_currentPeakR = -60.0f;
 	uint64_t m_lastUpdateNs = 0;
+	bool m_mainSilent = false;
+	std::array<float, 2> m_trackGainDb = {};
+	std::array<float, 2> m_nextGainDb = {}; // for the next audio only, see setTrackLevel()
+	std::array<bool, 2> m_sideLost = {};
 
 	float m_displayL = 0.0f;
 	float m_displayR = 0.0f;
@@ -245,6 +252,8 @@ public:
 	void setHeightMode(bool collapsedInserts, bool ultraShort);
 	void setMasterDeflection(float def, bool applyAudio = true);
 	void setMasterBalance(float bal, bool applyAudio = true);
+	float masterDeflection() const { return m_fader->deflection(); }
+	float masterBalance() const { return m_panKnob->balance(); }
 	void refreshTrackInfo();
 
 signals:

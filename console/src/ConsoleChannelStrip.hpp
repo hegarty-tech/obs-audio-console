@@ -2,6 +2,7 @@
 
 #include "ConsoleInputRouting.hpp"
 #include "ConsoleTheme.hpp"
+#include "ConsoleTrackLevel.hpp"
 
 #include <obs.hpp>
 
@@ -24,13 +25,15 @@ class ConsoleChannelStrip : public QFrame {
 	Q_OBJECT
 
 public:
-	explicit ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts, QWidget *parent = nullptr);
+	explicit ConsoleChannelStrip(obs_source_t *source, const ConsoleOptions &opts, const ConsoleLevel &mainLevel,
+				     QWidget *parent = nullptr);
 	~ConsoleChannelStrip() override;
 
 	OBSWeakSource weakSource() const { return m_weakSource; }
 	QString sourceUuid() const { return m_uuid; }
 	QString sourceName() const { return m_sourceName; }
 
+	void setMainLevel(const ConsoleLevel &mainLevel);
 	void applyOptions(const ConsoleOptions &opts);
 	void refreshBusAppearance();
 	void setHeightMode(bool collapsedInserts, bool ultraShort);
@@ -62,7 +65,8 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
-	static void obsVolumeChanged(void *param, float db);
+	static void obsVolumeChanged(void *data, calldata_t *params);
+	static void obsBalanceChanged(void *data, calldata_t *params);
 	static void obsMutedChanged(void *data, calldata_t *params);
 	static void obsMonitoringChanged(void *data, calldata_t *params);
 	static void obsMixersChanged(void *data, calldata_t *params);
@@ -71,6 +75,7 @@ private:
 	static void obsDestroyed(void *data, calldata_t *params);
 
 	void syncFromSource();
+	void showLevel();
 	void updateDbText();
 	void refreshInput();
 	void showInputMenu(const QPoint &globalPos);
@@ -80,7 +85,8 @@ private:
 	void showStripContextMenu(const QPoint &globalPos);
 
 	OBSWeakSource m_weakSource;
-	OBSFader m_obsFader;
+	ConsoleTrackLevel m_level;
+	OBSFader m_obsFader; // not attached to the source: only converts the track's own level
 	QString m_uuid;
 	QString m_sourceName;
 	std::vector<OBSSignal> m_signals;

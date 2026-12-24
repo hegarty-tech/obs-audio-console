@@ -65,8 +65,24 @@ ConsoleDock::ConsoleDock(QWidget *parent) : QFrame(parent)
 	m_mainStrip = new ConsoleMainStrip(this);
 	m_mainStrip->applyOptions(m_options);
 	connect(m_mainStrip, &ConsoleMainStrip::masterMuteToggled, this, &ConsoleDock::handleMasterMuteToggled);
-	connect(m_mainStrip, &ConsoleMainStrip::vcaGainChanged, this, &ConsoleDock::handleVcaGainChanged);
-	connect(m_mainStrip, &ConsoleMainStrip::vcaBalanceChanged, this, &ConsoleDock::handleVcaBalanceChanged);
+	connect(m_mainStrip, &ConsoleMainStrip::vcaGainChanged, this, [this](float gain) {
+		m_mainLevel.volume = gain;
+		applyMainLevel();
+	});
+	connect(m_mainStrip, &ConsoleMainStrip::vcaBalanceChanged, this, [this](float balance) {
+		m_mainLevel.balance = balance;
+		applyMainLevel();
+	});
+	m_mainSaveTimer.setSingleShot(true);
+	m_mainSaveTimer.setInterval(500);
+	connect(&m_mainSaveTimer, &QTimer::timeout, this, &ConsoleDock::saveMain);
+	{
+		const float deflection = ConsoleConfig::instance().mainDeflection();
+		const float balance = ConsoleConfig::instance().mainBalance();
+		m_mainStrip->setMasterDeflection(deflection);
+		m_mainStrip->setMasterBalance(balance);
+		m_mainSaveTimer.stop();
+	}
 
 	auto *busRow = new QHBoxLayout();
 	busRow->setContentsMargins(0, 0, 0, 0);
@@ -234,6 +250,16 @@ void ConsoleDock::updateHeightMode()
 void ConsoleDock::onFrontendEvent(enum obs_frontend_event event, void *data)
 {
 	auto *self = static_cast<ConsoleDock *>(data);
+	if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CLEANUP)
+		self->m_sourcesReady = false;
+	else if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED || event == OBS_FRONTEND_EVENT_FINISHED_LOADING)
+		self->m_sourcesReady = true;
+	else if (event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN) {
+		if (self->m_mainSaveTimer.isActive())
+			self->saveMain();
+		ConsoleMidiManager::instance()->clearAllControlStates();
+	}
+
 	if (event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED || event == OBS_FRONTEND_EVENT_FINISHED_LOADING ||
 	    event == OBS_FRONTEND_EVENT_PROFILE_CHANGED) {
 		QMetaObject::invokeMethod(
@@ -356,6 +382,7 @@ void ConsoleDock::updateSceneSources()
 void ConsoleDock::reloadSources()
 {
 	for (const auto &[id, strip] : m_strips) {
+		ConsoleMidiManager::instance()->clearControlStates(id);
 		if (strip)
 			strip->deleteLater();
 	}
@@ -363,8 +390,6 @@ void ConsoleDock::reloadSources()
 	m_soloedSources.clear();
 	m_preSoloMute.clear();
 	m_preMasterMute.clear();
-	m_vcaBaseVolume.clear();
-	m_vcaActive = false;
 
 	obs_enum_sources(
 		[](void *param, obs_source_t *src) -> bool {
@@ -383,13 +408,14 @@ void ConsoleDock::reloadSources()
 
 void ConsoleDock::addSourceByUuid(const QString &uuid)
 {
-	if (m_strips.count(uuid) > 0)
+	// A source being loaded gets its saved level only after it is created; wait for the reload
+	if (!m_sourcesReady || m_strips.count(uuid) > 0)
 		return;
 	OBSSourceAutoRelease src = obs_get_source_by_uuid(uuid.toUtf8().constData());
 	if (!src || (obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO) == 0)
 		return;
 
-	auto *strip = new ConsoleChannelStrip(src, m_options, m_stripHost);
+	auto *strip = new ConsoleChannelStrip(src, m_options, m_mainLevel, m_stripHost);
 	strip->setHeightMode(m_collapsedInserts, m_ultraShort);
 
 	connect(strip, &ConsoleChannelStrip::soloToggled, this, &ConsoleDock::handleSoloToggled);
@@ -416,10 +442,10 @@ void ConsoleDock::removeSourceByUuid(const QString &uuid)
 		}
 		m_strips.erase(it);
 	}
+	ConsoleMidiManager::instance()->clearControlStates(uuid);
 	m_soloedSources.erase(uuid);
 	m_preSoloMute.erase(uuid);
 	m_preMasterMute.erase(uuid);
-	m_vcaBaseVolume.erase(uuid);
 }
 
 void ConsoleDock::queueLayoutUpdate()
@@ -789,45 +815,17 @@ void ConsoleDock::refreshBusStrips()
 	}
 }
 
-void ConsoleDock::handleVcaGainChanged(float vcaMul)
+void ConsoleDock::applyMainLevel()
 {
-	// Snapshot pre-VCA base volumes on first movement away from unity (1.0)
-	if (!m_vcaActive) {
-		m_vcaBaseVolume.clear();
-		for (const auto &[id, strip] : m_strips) {
-			if (!strip)
-				continue;
-			if (OBSSource src = OBSGetStrongRef(strip->weakSource()))
-				m_vcaBaseVolume[id] = obs_source_get_volume(src);
-		}
-		m_vcaActive = true;
+	for (const auto &[id, strip] : m_strips) {
+		if (strip)
+			strip->setMainLevel(m_mainLevel);
 	}
-
-	m_vcaGain = vcaMul;
-	for (const auto &[id, baseVol] : m_vcaBaseVolume) {
-		auto it = m_strips.find(id);
-		if (it == m_strips.end() || !it->second)
-			continue;
-		if (OBSSource src = OBSGetStrongRef(it->second->weakSource())) {
-			obs_source_set_volume(src, baseVol * m_vcaGain);
-		}
-	}
-
-	// Returning to unity (0.0 dB) releases the VCA snapshot so subsequent manual fader edits become the new base
-	if (std::abs(m_vcaGain - 1.0f) < 0.001f) {
-		m_vcaActive = false;
-		m_vcaBaseVolume.clear();
-	}
+	m_mainSaveTimer.start();
 }
 
-void ConsoleDock::handleVcaBalanceChanged(float vcaBal)
+void ConsoleDock::saveMain()
 {
-	// Apply VCA stereo balance across all visible sources
-	for (const auto &[id, strip] : m_strips) {
-		if (!strip || !strip->isVisible())
-			continue;
-		if (OBSSource src = OBSGetStrongRef(strip->weakSource())) {
-			obs_source_set_balance_value(src, vcaBal);
-		}
-	}
+	m_mainSaveTimer.stop();
+	ConsoleConfig::instance().setMain(m_mainStrip->masterDeflection(), m_mainStrip->masterBalance());
 }
